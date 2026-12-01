@@ -1,10 +1,12 @@
 import { useMemo, useState, useRef, useLayoutEffect } from "react";
 import { setPoolTatami } from "./competitionLogic";
 import { balancedTatamiAssignments, buildPlanning, isKata, minutesToTime, PLANNING_TATAMIS } from "./planningLogic";
-import { downloadPdfWithDejaVu } from "./pdfExport";
+import { downloadPdfWithDejaVu, createPlanningPdfFile } from "./pdfExport";
 import { sortArbitrationMatches } from "./arbitrationSorting";
 
 function PlanningManager({ competition, onUpdateCompetition }) {
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [preparedPdf, setPreparedPdf] = useState(null);
   const [planningNotice, setPlanningNotice] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
   const [manualCategory, setManualCategory] = useState("");
@@ -105,10 +107,48 @@ function PlanningManager({ competition, onUpdateCompetition }) {
       landscape: true,
     });
   };
+  const downloadFile = (file) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a"); a.href=url; a.download=file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  };
+  const preparePlanning = async (share) => {
+    setPdfBusy(true); setPreparedPdf(null);
+    try {
+      const name = id => { const c=competitors.get(String(id)); return c ? [c.club,c.nom,c.prenom].filter(Boolean).join(" · ") : "À déterminer"; };
+      const phase = (title, entries, footer) => ({
+        title, footer, columns: PLANNING_TATAMIS.map(tatami=>({
+          title: "TATAMI "+tatami,
+          cards: entries.filter(e=>e.tatami===tatami).map(e=>({
+            heading: minutesToTime(e.start)+" – "+minutesToTime(e.end)+" · "+e.name,
+            lines: [e.disciplineLabel+" · "+e.duration+" min", ...(e.competitors||[]).map(name), ...(e.finals||[]).map((f,i)=>minutesToTime(e.end-e.finals.length*6+i*6)+" · "+f.label+" · "+(f.match?[f.match.akaId,f.match.shiroId].map(name).join(" contre "):String(f.participants||"À déterminer")))]
+          }))
+        }))
+      });
+      const file=await createPlanningPdfFile({
+        title: "PLANNING · "+(competition.nom||"Compétition"),
+        subtitle: [competition.lieu,competition.date].filter(Boolean).join(" · "),
+        filename: "Planning_"+String(competition.nom||"Competition").replace(/[^a-zA-Z0-9_-]+/g,"_")+".pdf",
+        phases: [phase("PHASE 1 · KATA",planning.entries.filter(e=>isKata(e.discipline)),minutesToTime(planning.kataEnd)+" · PAUSE MÉRIDIENNE (1 h 30) · Reprise à "+minutesToTime(planning.combatStart)),phase("PHASE 2 · RANDORI / JU-RANDORI",planning.entries.filter(e=>!isKata(e.discipline)),minutesToTime(planning.ceremonyStart)+" · REMISE DES MÉDAILLES / CÉRÉMONIE")]
+      });
+      if(share) { setPreparedPdf({file,competition}); setPlanningNotice("PDF prêt : touche Partager le PDF maintenant."); }
+      else downloadFile(file);
+    } catch(error){ console.error(error); setPlanningNotice("Impossible de générer le PDF. Utilise Imprimer le planning en attendant."); }
+    finally {setPdfBusy(false);}
+  };
+  const sharePrepared = async () => {
+    if(!preparedPdf || preparedPdf.competition!==competition) return;
+    const file=preparedPdf.file;
+    try {
+      if(navigator.canShare?.({files:[file]})) await navigator.share({files:[file],title:"Planning de compétition"});
+      else {downloadFile(file);setPlanningNotice("PDF téléchargé : partage-le depuis Fichiers.");}
+    } catch(error){if(error.name!=="AbortError")setPlanningNotice("Partage impossible : utilise Télécharger le planning PDF.");}
+  };
   if (!planning.entries.length) return <div className="empty-state"><h3>Planning indisponible</h3><p>Générez et validez d’abord les poules : le planning apparaîtra automatiquement, sans ressaisie.</p></div>;
   const kataEntries = planning.entries.filter((entry) => isKata(entry.discipline));
   const combatEntries = planning.entries.filter((entry) => !isKata(entry.discipline));
-  return <section className="planning-manager"><div className="manager-header planning-heading"><div><p className="surtitle">PROGRAMME AUTOMATIQUE</p><h2>Planning</h2><p>Les Kata sont terminés en premier sur l’ensemble des tatamis. Une pause méridienne de 1 h 30 commence après la fin du dernier Kata sur les trois tatamis. Les Randori / Ju-Randori reprennent après cette pause.</p></div><div className="planning-actions"><button type="button" onClick={() => setManualOpen((open) => !open)}>+ Finale manuelle</button><button className="primary" onClick={() => recalculate(false)}>Recalculer automatiquement le planning</button><button onClick={() => recalculate(true)}>Réinitialiser le planning</button><button onClick={exportPlanningPdf}>Exporter / imprimer le déroulement détaillé</button><button onClick={() => window.print()}>Imprimer le planning</button></div></div>
+  return <section className="planning-manager"><div className="manager-header planning-heading"><div><p className="surtitle">PROGRAMME AUTOMATIQUE</p><h2>Planning</h2><p>Les Kata sont terminés en premier sur l’ensemble des tatamis. Une pause méridienne de 1 h 30 commence après la fin du dernier Kata sur les trois tatamis. Les Randori / Ju-Randori reprennent après cette pause.</p></div><div className="planning-actions"><button type="button" onClick={() => setManualOpen((open) => !open)}>+ Finale manuelle</button><button className="primary" onClick={() => recalculate(false)}>Recalculer automatiquement le planning</button><button onClick={() => recalculate(true)}>Réinitialiser le planning</button><button disabled={pdfBusy} onClick={()=>preparePlanning(false)}>Télécharger le planning PDF</button><button disabled={pdfBusy} onClick={()=>preparePlanning(true)}>Partager le planning</button>{preparedPdf?.competition===competition && <button className="primary" onClick={sharePrepared}>Partager le PDF maintenant</button>}<button onClick={exportPlanningPdf}>Exporter / imprimer le déroulement détaillé</button><button onClick={() => window.print()}>Imprimer le planning</button></div></div>
     {manualOpen && <section className="card" style={{ padding: 16, marginBottom: 16 }}>
       <h3>Ajouter une finale manuelle</h3>
       <label>Catégorie <input type="text" value={manualCategoryName} placeholder="Ex. Open seniors" onChange={(e) => setManualCategoryName(e.target.value)} /></label>
