@@ -124,18 +124,23 @@ function PlanningManager({ competition, onUpdateCompetition }) {
     <div className="planning-ceremony">{minutesToTime(planning.ceremonyStart)} · REMISE DES MÉDAILLES / CÉRÉMONIE</div></section>;
 }
 function Session({ title, entries, competitors, onChange }) { return <><div className="planning-session-label">{title}</div><div className="planning-grid">{PLANNING_TATAMIS.map((tatami) => <div className="tatami-column" key={tatami}><h3>TATAMI {tatami}</h3>{entries.filter((e) => e.tatami === tatami).map((entry) => <article className="planning-card" key={entry.categoryId}><div className="planning-card-top"><strong>{minutesToTime(entry.start)} – {minutesToTime(entry.end)}</strong><span>{entry.duration} min</span></div><h4>{entry.name}</h4><p>{entry.disciplineLabel}</p><div className="planning-controls"><label>Tatami<select value={entry.tatami} onChange={(e) => onChange(entry, { tatami: +e.target.value })}>{PLANNING_TATAMIS.map((n) => <option key={n}>{n}</option>)}</select></label><label>Début<PlanningTimeInput key={entry.categoryId} start={entry.start} onCommit={(start) => onChange(entry, { start })} /></label><label>Ordre<select disabled={entry.pools?.some(p=>p.isManualFinal)} value={entry.order} onChange={(e) => onChange(entry, { order: +e.target.value })}>{entries.filter(e=>e.tatami===tatami && !e.pools?.some(p=>p.isManualFinal)).map((_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}{entry.pools?.some(p=>p.isManualFinal)&&<option value={entry.order}>{entry.order}</option>}</select></label></div><table><thead><tr><th>Club</th><th>Nom</th><th>Prénom</th></tr></thead><tbody>{entry.competitors.map((id) => { const c = competitors.get(String(id)); return <tr key={id}><td>{c?.club || "—"}</td><td>{c?.nom || "Inconnu"}</td><td>{c?.prenom || "—"}</td></tr>; })}</tbody></table>{entry.finals?.length > 0 && <section className="planning-finals" aria-label="Tableau final"><h4>TABLEAU FINAL · Après les deux poules</h4><table><thead><tr><th>Horaire</th><th>Rencontre</th><th>Participants</th></tr></thead><tbody>{entry.finals.map((finalMatch, index) => <tr key={finalMatch.label}><td>{minutesToTime(entry.end - entry.finals.length * 6 + index * 6)}</td><td><strong>{finalMatch.label}</strong></td><td>{finalMatch.match ? [finalMatch.match.akaId, finalMatch.match.shiroId].map((id) => { const c = competitors.get(String(id)); return c ? `${c.prenom || ""} ${c.nom || ""}`.trim() : "À déterminer"; }).join(" contre ") : finalMatch.participants}</td></tr>)}</tbody></table></section>}</article>)}</div>)}</div></>; }
-// Explicit editing avoids Safari restoring a native time picker on navigation.
+// Mount dropdowns only during an explicit edit; commit only on OK.
 function PlanningTimeInput({ start, onCommit }) {
   const formatted = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
   const [draft, setDraft] = useState(null);
-  const valid = draft !== null && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft);
+  const close = () => setDraft(null);
   const commit = () => {
-    if (!valid) return;
-    const [h, m] = draft.split(":").map(Number);
-    setDraft(null);
-    if (h * 60 + m !== start) onCommit(h * 60 + m);
+    if (draft === null) return;
+    const next = draft.h * 60 + draft.m;
+    close();
+    if (next !== start) onCommit(next);
   };
-  if (draft === null) return <button type="button" aria-label={`Modifier l’heure de début : ${formatted}`} onClick={() => setDraft(formatted)}>{formatted}</button>;
-  return <span><input type="text" inputMode="text" aria-label="Heure de début (HH:MM)" value={draft} maxLength={5} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } if (e.key === "Escape") setDraft(null); }} /><button type="button" disabled={!valid} onClick={commit}>OK</button><button type="button" onClick={() => setDraft(null)}>Annuler</button></span>;
+  if (draft === null) return <button type="button" aria-label={`Modifier l’heure de début : ${formatted}`} onClick={() => setDraft({ h: Math.floor(start / 60) % 24, m: start % 60 })}>{formatted}</button>;
+  return <span onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+    <select aria-label="Heures" value={draft.h} onChange={(e) => setDraft(d => ({ ...d, h: Number(e.target.value) }))}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}</option>)}</select>
+    <span>:</span>
+    <select aria-label="Minutes" value={draft.m} onChange={(e) => setDraft(d => ({ ...d, m: Number(e.target.value) }))}>{Array.from({ length: 60 }, (_, m) => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}</select>
+    <button type="button" onClick={commit}>OK</button><button type="button" onClick={close}>Annuler</button>
+  </span>;
 }
 export default PlanningManager;
