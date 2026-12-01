@@ -450,11 +450,15 @@ export function calculatePoolPodium(pool) {
 /** Create one final and one bronze match once both qualifying pools are ranked. */
 export function synchronizeTwoPoolFinals(pools) {
   const result = [...pools];
-  const categories = new Set(result.filter((pool) => !pool.isFinalsPool && !competitionRulesEngine.isKataDiscipline(pool.discipline)).map((pool) => String(pool.categoryId)));
+  const categories = new Set(result.filter((pool) => !pool.isFinalsPool && !pool.isManualFinal && !competitionRulesEngine.isKataDiscipline(pool.discipline)).map((pool) => String(pool.categoryId)));
   for (const categoryId of categories) {
-    const qualifiers = result.filter((pool) => !pool.isFinalsPool && String(pool.categoryId) === categoryId);
-    if (qualifiers.length !== 2) continue;
-    const finalsIndex = result.findIndex((pool) => pool.isFinalsPool && String(pool.categoryId) === categoryId);
+    const qualifiers = result.filter((pool) => !pool.isFinalsPool && !pool.isManualFinal && String(pool.categoryId) === categoryId);
+    const finalsIndex = result.findIndex((pool) => pool.isFinalsPool && !pool.isManualFinal && String(pool.categoryId) === categoryId);
+    const eligible = qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6;
+    if (!eligible) {
+      if (finalsIndex >= 0) result.splice(finalsIndex, 1);
+      continue;
+    }
     const ready = qualifiers.every((pool) => pool.statut === "Terminée" && pool.podium?.firstId && pool.podium?.secondId);
     if (!ready) {
       if (finalsIndex >= 0) result.splice(finalsIndex, 1);
