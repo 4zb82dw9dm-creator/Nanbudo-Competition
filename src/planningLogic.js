@@ -4,10 +4,12 @@ export const PLANNING_TATAMIS = [1, 2, 3];
 export const isKata = (discipline = "") => String(discipline).startsWith("kata");
 export const minutesToTime = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}h${String(Math.round(minutes) % 60).padStart(2, "0")}`;
 
+const hasAutomaticFinals = (pools = []) => { const qualifiers = pools.filter(pool => !pool.isFinalsPool && !pool.isManualFinal); return qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6; };
+
 export function estimateCategoryDuration(pools = []) {
   const matches = pools.filter((pool) => !pool.isFinalsPool).reduce((total, pool) => total + (pool.matches?.length || 0), 0);
   const passageMinutes = isKata(pools[0]?.discipline) ? 2 : 6;
-  const finalsMinutes = !isKata(pools[0]?.discipline) && pools.filter((pool) => !pool.isFinalsPool).length === 2 ? 12 : 0;
+  const finalsMinutes = !isKata(pools[0]?.discipline) && hasAutomaticFinals(pools) ? 12 : 0;
   return Math.max(15, Math.ceil(((matches * passageMinutes) + finalsMinutes) / 5) * 5) + 5;
 }
 
@@ -39,7 +41,7 @@ export function buildPlanning(competition) {
     name: pools[0].nom?.replace(/ · Poule \d+$/, "") || "Catégorie", discipline: pools[0].discipline,
     competitors: [...new Set(pools.flatMap((pool) => pool.competitorIds || []))], duration: estimateCategoryDuration(pools),
     tatami: Number(adjustments[categoryId]?.tatami || pools[0].tatami || 1),
-    finals: !isKata(pools[0].discipline) && pools.length === 2 ? [
+    finals: !isKata(pools[0].discipline) && hasAutomaticFinals(pools) ? [
       { label: "PETITE FINALE — 3e et 4e places", participants: "2e Poule 1 contre 2e Poule 2", match: finalsPool?.matches?.find((match) => match.finalType === "bronze") },
       { label: "FINALE — 1re et 2e places", participants: "1re Poule 1 contre 1re Poule 2", match: finalsPool?.matches?.find((match) => match.finalType === "gold") },
     ] : [],
