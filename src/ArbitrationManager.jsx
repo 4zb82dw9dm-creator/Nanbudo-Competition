@@ -188,6 +188,18 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     .filter((competitor) => competitor.typeInscription === "Arbitre" || competitor.typeInscription === "Compétiteur + Arbitre")
     .sort((a, b) => `${a.nom || ""} ${a.prenom || ""}`.localeCompare(`${b.nom || ""} ${b.prenom || ""}`, "fr"));
 
+  function occupiedPosition(assignments, tatami, slot, refereeId) {
+  const id = String(refereeId || "");
+  if (!id) return null;
+  for (const [otherTatami, team] of Object.entries(assignments || {})) {
+    for (const [otherSlot, assignment] of Object.entries(team || {})) {
+      if (String(otherTatami) === String(tatami) && otherSlot === slot) continue;
+      if (String(assignment?.refereeId || "") === id) return { tatami: otherTatami, slot: otherSlot };
+    }
+  }
+  return null;
+}
+
   function updateTatamiReferee(tatami, slot, refereeId) {
     const selectedId = String(refereeId || "");
     const assignments = competition.refereeAssignments || {};
@@ -215,7 +227,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     const tableStatus = tableCount >= 3 ? "Table complète · 3 arbitres" : tableCount >= 2 ? "Table opérationnelle · 2 arbitres minimum" : `Table incomplète · ${tableCount}/2 minimum`;
     return <div style={{ margin: "12px 0 18px", padding: "14px 16px", border: "2px solid #d7dde5", borderRadius: "12px", background: "#ffffff" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", alignItems: "center" }}><strong>ÉQUIPE D’ARBITRAGE · TATAMI {tatami}</strong><span style={{ fontWeight: 700 }}>{editable ? `${tableStatus} · Cliquez sur un nom pour modifier l’équipe fixe` : tableStatus}</span></div>
-      <div className="match-referee-grid">{refereeSlots.map((slot) => { const assignment = team[slot] || {}; const editingKey = `tatami-${tatami}:${slot}`; const isEditing = editable && editingRefereeSlot === editingKey; return <div className="match-referee-slot" key={slot}><div className="match-referee-role">{slot}</div>{isEditing ? <select autoFocus value={String(assignment.refereeId || "")} onChange={(event) => updateTatamiReferee(tatami, slot, event.target.value)}><option value="">— Non affecté —</option>{referees.map((referee) => <option key={referee.id} value={String(referee.id)}>{referee.nom} {referee.prenom}{referee.club ? ` · ${referee.club}` : ""}</option>)}</select> : editable ? <button type="button" className="match-referee-name" onClick={() => setEditingRefereeSlot(editingKey)}>{refereeName(assignment)}<small>Modifier pour les prochains matchs</small></button> : <div className="match-referee-static">{refereeName(assignment)}</div>}</div>; })}</div>
+      <div className="match-referee-grid">{refereeSlots.map((slot) => { const assignment = team[slot] || {}; const editingKey = `tatami-${tatami}:${slot}`; const isEditing = editable && editingRefereeSlot === editingKey; return <div className="match-referee-slot" key={slot}><div className="match-referee-role">{slot}</div>{isEditing ? <select autoFocus value={String(assignment.refereeId || "")} onChange={(event) => updateTatamiReferee(tatami, slot, event.target.value)}><option value="">— Non affecté —</option>{referees.map((referee) => { const occupied = occupiedPosition(competition.refereeAssignments, tatami, slot, referee.id); return <option key={referee.id} value={String(referee.id)} disabled={Boolean(occupied)}>{referee.nom} {referee.prenom}{referee.club ? ` · ${referee.club}` : ""}{occupied ? ` · déjà affecté : Tatami ${occupied.tatami} / ${occupied.slot}` : ""}</option>; })}</select> : editable ? <button type="button" className="match-referee-name" onClick={() => setEditingRefereeSlot(editingKey)}>{refereeName(assignment)}<small>Modifier pour les prochains matchs</small></button> : <div className="match-referee-static">{refereeName(assignment)}</div>}</div>; })}</div>
     </div>;
   }
 
