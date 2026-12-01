@@ -15,14 +15,29 @@ function escapeHtml(value = "") {
     .replaceAll("'", "&#039;");
 }
 
+function occupiedPosition(assignments, tatami, slot, refereeId) {
+  const id = String(refereeId || "");
+  if (!id) return null;
+  for (const [otherTatami, team] of Object.entries(assignments || {})) {
+    for (const [otherSlot, assignment] of Object.entries(team || {})) {
+      if (String(otherTatami) === String(tatami) && otherSlot === slot) continue;
+      if (String(assignment?.refereeId || "") === id) return { tatami: otherTatami, slot: otherSlot };
+    }
+  }
+  return null;
+}
+
 function RefereeManager({ competition, referees, onUpdateCompetition }) {
   const assignments = competition.refereeAssignments || {};
   const refereeById = new Map(referees.map((referee) => [String(referee.id), referee]));
-  const assignedIds = new Set(Object.values(assignments).flatMap((tatami) => Object.values(tatami || {}).map((slot) => String(slot?.refereeId || "")).filter(Boolean)));
 
   function updateSlot(tatami, slot, patch) {
     const currentTatami = assignments[tatami] || {};
     const currentSlot = currentTatami[slot] || {};
+    if (patch.refereeId && occupiedPosition(assignments, tatami, slot, patch.refereeId)) {
+      window.alert("Cet arbitre est déjà affecté. Libérez son poste avant de le déplacer.");
+      return;
+    }
     onUpdateCompetition({
       ...competition,
       refereeAssignments: {
@@ -124,8 +139,9 @@ function RefereeManager({ competition, referees, onUpdateCompetition }) {
                       <option value="">— Non affecté —</option>
                       {referees.map((referee) => {
                         const id = String(referee.id);
-                        const unavailable = assignedIds.has(id) && id !== selectedId;
-                        return <option key={id} value={id} disabled={unavailable}>{refereeLabel(referee)}{referee.club ? ` · ${referee.club}` : ""}{unavailable ? " · déjà affecté" : ""}</option>;
+                        const occupied = occupiedPosition(assignments, tatami, slot, id);
+                        const unavailable = Boolean(occupied);
+                        return <option key={id} value={id} disabled={unavailable}>{refereeLabel(referee)}{referee.club ? ` · ${referee.club}` : ""}{unavailable ? ` · déjà affecté : Tatami ${occupied.tatami} / ${occupied.slot}` : ""}</option>;
                       })}
                     </select>
                   </label>
