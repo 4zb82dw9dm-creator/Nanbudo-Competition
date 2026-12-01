@@ -6,14 +6,14 @@ export const minutesToTime = (minutes) => `${String(Math.floor(minutes / 60)).pa
 
 export function estimateCategoryDuration(pools = []) {
   const matches = pools.filter((pool) => !pool.isFinalsPool).reduce((total, pool) => total + (pool.matches?.length || 0), 0);
-  const passageMinutes = isKata(pools[0]?.discipline) ? 4 : 6;
+  const passageMinutes = isKata(pools[0]?.discipline) ? 2 : 6;
   const finalsMinutes = !isKata(pools[0]?.discipline) && pools.filter((pool) => !pool.isFinalsPool).length === 2 ? 12 : 0;
   return Math.max(15, Math.ceil(((matches * passageMinutes) + finalsMinutes) / 5) * 5) + 5;
 }
 
 function categoryLoad(category) {
   const count = category.competitorIds?.length || 0;
-  return isKata(category.discipline) ? count * 2 * 4 + 5 : Math.max(15, count * (count - 1) / 2 * 6) + 5;
+  return isKata(category.discipline) ? count * 2 * 2 + 5 : Math.max(15, count * (count - 1) / 2 * 6) + 5;
 }
 
 function assignPhase(categories, tatamiCount, result) {
@@ -50,7 +50,7 @@ export function buildPlanning(competition) {
     const teams = (competition.teamEntries || []).filter(t => bout.teamIds ? bout.teamIds.includes(t.id) : t.id === bout.akaId || t.id === bout.shiroId);
     const categoryId = "team-planning-" + bout.id;
     const label = isKata(bout.kind) ? (bout.kataGroup || "Kata") + " par équipe" : "Ju-Randori par équipe";
-    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? Math.max(15, Math.ceil((bout.kataPool.matches.length * 4) / 5) * 5) + 5 : 10, tatami: Number(adjustments[categoryId]?.tatami || 1), finals: [], requestedOrder: adjustments[categoryId]?.order ?? null, requestedStart: adjustments[categoryId]?.start ?? null});
+    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? Math.max(15, Math.ceil((bout.kataPool.matches.length * 2) / 5) * 5) + 5 : 10, tatami: Number(adjustments[categoryId]?.tatami || 1), finals: [], requestedOrder: adjustments[categoryId]?.order ?? null, requestedStart: adjustments[categoryId]?.start ?? null});
   }
   const busy = new Map();
   const session = (items, sessionStart, priority = () => 0) => {
