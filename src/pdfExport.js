@@ -197,3 +197,50 @@ export async function downloadPdfWithDejaVu({
     window.alert("Impossible de générer le PDF. Vérifiez la connexion et la présence des fontes DejaVuSans normale et bold dans public/assets.");
   }
 }
+
+export async function createPlanningPdfFile({title, subtitle, phases, filename}) {
+  const pdf = await createPdf("landscape");
+  const w=pdf.internal.pageSize.getWidth(), h=pdf.internal.pageSize.getHeight();
+  const margin=24, gap=8;
+  let y;
+  function header(label) {
+    pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(16); pdf.setTextColor(25);
+    pdf.text(pdf.splitTextToSize(title,w-2*margin),margin,28);
+    pdf.setFont("DejaVuSans","normal"); pdf.setFontSize(9);
+    const titleLines=pdf.splitTextToSize(title,w-2*margin).length;
+    y=32+titleLines*18;
+    const sub=pdf.splitTextToSize(subtitle,w-2*margin); pdf.text(sub,margin,y); y+=sub.length*12+8;
+    pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(12);
+    pdf.text(label,margin,y); y+=12;
+  }
+  phases.forEach((phase,index)=>{
+    if(index) pdf.addPage();
+    header(phase.title);
+    const cols=phase.columns, cw=(w-2*margin-gap*(cols.length-1))/cols.length;
+    pdf.setFontSize(9);
+    const queues=cols.map(col=>col.cards.flatMap(card=>{
+      pdf.setFont("DejaVuSans","bold");
+      const heading=pdf.splitTextToSize(card.heading,cw-12).map(t=>({t,b:true}));
+      pdf.setFont("DejaVuSans","normal");
+      return [...heading,...card.lines.flatMap(line=>pdf.splitTextToSize(line,cw-12).map(t=>({t,b:false}))),{t:"",b:false}];
+    }));
+    do {
+      cols.forEach((col,i)=>{
+        const x=margin+i*(cw+gap);
+        pdf.setFillColor(35,58,80); pdf.rect(x,y,cw,19,"F");
+        pdf.setTextColor(255); pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(10); pdf.text(col.title,x+6,y+13);
+        let cy=y+32;
+        while(queues[i].length && cy<h-52){
+          const {t,b}=queues[i].shift();
+          if(b){pdf.setFillColor(225,235,245);pdf.rect(x,cy-10,cw,13,"F");}
+          pdf.setTextColor(25);pdf.setFont("DejaVuSans",b?"bold":"normal");pdf.setFontSize(9);pdf.text(t,x+6,cy);cy+=13;
+        }
+      });
+      if(queues.some(q=>q.length)){pdf.addPage();header(phase.title+" · suite");}
+      else break;
+    } while(true);
+    pdf.setFont("DejaVuSans","bold");pdf.setFontSize(10);pdf.setTextColor(25);
+    pdf.text(phase.footer,margin,h-24);
+  });
+  return new File([pdf.output("blob")],filename,{type:"application/pdf"});
+}
