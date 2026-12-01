@@ -93,11 +93,17 @@ function mergePools(localPools = [], remotePools = []) {
 }
 
 function mergeCompetition(localCompetition, remoteCompetition) {
-  if (!localCompetition) return { ...remoteCompetition, pools: mergePools([], remoteCompetition.pools || []) };
-  return {
-    ...remoteCompetition,
-    pools: mergePools(localCompetition.pools || [], remoteCompetition.pools || []),
-  };
+  const activeCategories = new Map((remoteCompetition.categories || []).map((category) => [String(category.id), category]));
+  const pools = mergePools(localCompetition?.pools || [], remoteCompetition.pools || []).filter((pool) => {
+    // Never resurrect an unplayed pool belonging to a removed or merged category.
+    // Preserve recorded progress for explicit review rather than losing results.
+    if (pool.podium || (pool.matches || []).some((match) => match.statut !== "À jouer")) return true;
+    const category = activeCategories.get(String(pool.categoryId));
+    if (!category) return false;
+    const ids = new Set((category.competitorIds || []).map(String));
+    return (pool.competitorIds || []).every((id) => ids.has(String(id)));
+  });
+  return { ...remoteCompetition, pools };
 }
 
 function mergeCompetitionLists(localItems, remoteItems) {
