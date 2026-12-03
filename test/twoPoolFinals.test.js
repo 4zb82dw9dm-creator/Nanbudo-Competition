@@ -14,8 +14,8 @@ test("negative points precede direct encounter",()=>{
  assert.deepEqual(calculateRanking(pool).map(x=>x.competitorId),["A","B"]);
 });
 test("two completed pools create exactly one final and one bronze match",()=>{
- const a={...p("a",["A","B"],[m("A","B","A")]),statut:"Terminée",podium:{firstId:"A",secondId:"B"}};
- const b={...p("b",["C","D"],[m("C","D","C")]),statut:"Terminée",podium:{firstId:"C",secondId:"D"}};
+ const a={...p("a",["A","B","E"],[m("A","B","A"),m("A","E","A"),m("B","E","B")]),statut:"Terminée",podium:{firstId:"A",secondId:"B"}};
+ const b={...p("b",["C","D","F"],[m("C","D","C"),m("C","F","C"),m("D","F","D")]),statut:"Terminée",podium:{firstId:"C",secondId:"D"}};
  const pools=synchronizeTwoPoolFinals([a,b]);
  assert.equal(pools.length,3);
  const finals=pools.find(x=>x.isFinalsPool);
@@ -24,4 +24,10 @@ test("two completed pools create exactly one final and one bronze match",()=>{
  assert.equal(synchronizeTwoPoolFinals(pools).length,3);
  const complete={...finals,matches:finals.matches.map(x=>({...x,statut:"Terminé",winnerId:x.akaId}))};
  assert.deepEqual(calculateFinalsPodium(complete).pool.podium,{firstId:"A",secondId:"C",thirdId:"B"});
+});
+
+test("two pools of two competitors do not generate automatic finals",()=>{
+ const a={...p("a",["A","B"],[m("A","B","A")]),statut:"Terminée",podium:{firstId:"A",secondId:"B"}};
+ const b={...p("b",["C","D"],[m("C","D","C")]),statut:"Terminée",podium:{firstId:"C",secondId:"D"}};
+ assert.equal(synchronizeTwoPoolFinals([a,b]).length,2);
 });
