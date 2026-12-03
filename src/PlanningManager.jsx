@@ -94,7 +94,7 @@ function PlanningManager({ competition, onUpdateCompetition }) {
           const nextRow = rows[rows.indexOf(rows.find((row) => row.match.id === match.id)) + 1];
           if (!nextRow || String(nextRow.pool.id) !== String(pool.id)) lines.push("");
         });
-        planning.entries.filter(e=>e.teamBoutId && e.tatami===tatami).forEach(e=>lines.push(`${minutesToTime(e.start)} · ${e.name} · ${e.duration} min`));
+        planning.entries.filter(e=>e.teamNames && e.tatami===tatami).forEach(e=>lines.push(`${minutesToTime(e.start)} · ${e.name} · ${e.duration} min`));
         lines.push("");
       });
     };
