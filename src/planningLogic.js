@@ -6,16 +6,20 @@ export const minutesToTime = (minutes) => `${String(Math.floor(minutes / 60)).pa
 
 const hasAutomaticFinals = (pools = []) => { const qualifiers = pools.filter(pool => !pool.isFinalsPool && !pool.isManualFinal); return qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6; };
 
+// Two passes of 2.5 minutes per registered athlete or team, regardless of match records.
+export const kataDuration = (count) => count * 5;
+
 export function estimateCategoryDuration(pools = []) {
+  if (isKata(pools[0]?.discipline)) return kataDuration(new Set(pools.filter(pool => !pool.isFinalsPool).flatMap(pool => (pool.competitorIds || []).map(String))).size);
   const matches = pools.filter((pool) => !pool.isFinalsPool).reduce((total, pool) => total + (pool.matches?.length || 0), 0);
-  const passageMinutes = isKata(pools[0]?.discipline) ? 2 : 6;
+  const passageMinutes = 6;
   const finalsMinutes = !isKata(pools[0]?.discipline) && hasAutomaticFinals(pools) ? 12 : 0;
   return Math.max(15, Math.ceil(((matches * passageMinutes) + finalsMinutes) / 5) * 5) + 5;
 }
 
 function categoryLoad(category) {
   const count = category.competitorIds?.length || 0;
-  return isKata(category.discipline) ? count * 2 * 2 + 5 : Math.max(15, count * (count - 1) / 2 * 6) + 5;
+  return isKata(category.discipline) ? kataDuration(count) : Math.max(15, count * (count - 1) / 2 * 6) + 5;
 }
 
 function assignPhase(categories, tatamiCount, result) {
@@ -55,7 +59,7 @@ export function buildPlanning(competition) {
     const fallbackAdjustment = isKata(bout.kind) ? adjustments["team-planning-kata-group-" + (bout.kataGroup || "Kata")] : null;
     const adjustment = { ...fallbackAdjustment, ...adjustments[categoryId] };
     const label = isKata(bout.kind) ? (bout.kataGroup || "Kata") + " par équipe" : "Ju-Randori par équipe";
-    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? Math.max(15, Math.ceil((bout.kataPool.matches.length * 2) / 5) * 5) + 5 : 10, tatami: Number(adjustment.tatami || 1), finals: [], requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null});
+    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? kataDuration(teams.length) : 10, tatami: Number(adjustment.tatami || 1), finals: [], requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null});
   }
   // Registered Kata teams must remain visible even before their sequential event
   // is generated (including competitions containing legacy team confrontations).
@@ -75,7 +79,7 @@ export function buildPlanning(competition) {
       name: group + " par équipe · " + teams.map(t => t.name).join(" / "),
       discipline: "kata_equipe", teamNames: teams.map(t => t.name),
       competitors: [...new Set(teams.flatMap(t => t.memberIds || []))],
-      duration: Math.max(15, Math.ceil((teams.length * 2 * 2) / 5) * 5) + 5,
+      duration: kataDuration(teams.length),
       tatami: Number(adjustment.tatami || 1), finals: [],
       requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null });
   }

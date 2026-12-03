@@ -19,6 +19,7 @@ test("registered and legacy Kata teams stay visible without changing competition
   assert.equal(p.entries[0].categoryId, key);
   assert.equal(p.entries[0].tatami, 2);
   assert.equal(p.entries[0].start, 570);
+  assert.equal(p.entries[0].duration, 10);
   assert.equal(p.entries[0].disciplineLabel, "Kata par équipe");
   assert.equal(p.entries[1].teamBoutId, "jr");
   assert.equal(JSON.stringify(competition), before);
@@ -31,4 +32,5 @@ test("generated Kata event replaces provisional entry and inherits adjustments",
   assert.equal(p.entries[0].teamBoutId, "new");
   assert.equal(p.entries[0].tatami, 2);
   assert.equal(p.entries[0].start, 570);
+  assert.equal(p.entries[0].duration, 10);
 });

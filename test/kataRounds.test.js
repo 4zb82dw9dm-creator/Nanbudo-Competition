@@ -49,6 +49,8 @@ test("égalité après les deux rounds déclenche un départage Kata", () => {
 test("planning Kata compte bien les deux rounds et le combat utilise 6 minutes", () => {
   const kataPool = { discipline: "kata_individuel", competitorIds: ["A", "B", "C"], matches: Array.from({ length: 6 }, () => ({})) };
   const combatPool = { discipline: "ju_randori", competitorIds: ["A", "B", "C", "D"], matches: Array.from({ length: 6 }, () => ({})) };
-  assert.equal(estimateCategoryDuration([kataPool]), 20);
+  assert.equal(estimateCategoryDuration([kataPool]), 15);
+  assert.equal(estimateCategoryDuration([{ ...kataPool, matches: Array(30).fill({}) }]), 15);
+  assert.equal(estimateCategoryDuration([{ ...kataPool, competitorIds: ["A", "B", "C", "D"] }]), 20);
   assert.equal(estimateCategoryDuration([combatPool]), 45);
 });
