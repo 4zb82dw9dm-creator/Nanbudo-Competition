@@ -49,10 +49,35 @@ export function buildPlanning(competition) {
     requestedStart: adjustments[categoryId]?.start == null ? null : Number(adjustments[categoryId].start) }); });
   for (const bout of competition.teamBouts || []) {
     if (bout.kind === "kata_equipe" && !bout.kataPool) continue;
-    const teams = (competition.teamEntries || []).filter(t => bout.teamIds ? bout.teamIds.includes(t.id) : t.id === bout.akaId || t.id === bout.shiroId);
+    const teamIds = bout.teamIds || bout.kataPool?.competitorIds;
+    const teams = (competition.teamEntries || []).filter(t => teamIds ? teamIds.map(String).includes(String(t.id)) : t.id === bout.akaId || t.id === bout.shiroId);
     const categoryId = "team-planning-" + bout.id;
+    const fallbackAdjustment = isKata(bout.kind) ? adjustments["team-planning-kata-group-" + (bout.kataGroup || "Kata")] : null;
+    const adjustment = { ...fallbackAdjustment, ...adjustments[categoryId] };
     const label = isKata(bout.kind) ? (bout.kataGroup || "Kata") + " par équipe" : "Ju-Randori par équipe";
-    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? Math.max(15, Math.ceil((bout.kataPool.matches.length * 2) / 5) * 5) + 5 : 10, tatami: Number(adjustments[categoryId]?.tatami || 1), finals: [], requestedOrder: adjustments[categoryId]?.order ?? null, requestedStart: adjustments[categoryId]?.start ?? null});
+    categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? Math.max(15, Math.ceil((bout.kataPool.matches.length * 2) / 5) * 5) + 5 : 10, tatami: Number(adjustment.tatami || 1), finals: [], requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null});
+  }
+  // Registered Kata teams must remain visible even before their sequential event
+  // is generated (including competitions containing legacy team confrontations).
+  const scheduledKataTeamIds = new Set((competition.teamBouts || [])
+    .filter(bout => bout.kind === "kata_equipe" && bout.kataPool)
+    .flatMap(bout => (bout.teamIds || bout.kataPool.competitorIds || []).map(String)));
+  const pendingKataGroups = new Map();
+  for (const team of competition.teamEntries || []) {
+    if (team.kind !== "kata_equipe" || scheduledKataTeamIds.has(String(team.id))) continue;
+    const group = team.kataGroup || "Kata";
+    pendingKataGroups.set(group, [...(pendingKataGroups.get(group) || []), team]);
+  }
+  for (const [group, teams] of pendingKataGroups) {
+    const categoryId = "team-planning-kata-group-" + group;
+    const adjustment = adjustments[categoryId] || {};
+    categories.push({ categoryId, pools: [], sourceOrder: categories.length,
+      name: group + " par équipe · " + teams.map(t => t.name).join(" / "),
+      discipline: "kata_equipe", teamNames: teams.map(t => t.name),
+      competitors: [...new Set(teams.flatMap(t => t.memberIds || []))],
+      duration: Math.max(15, Math.ceil((teams.length * 2 * 2) / 5) * 5) + 5,
+      tatami: Number(adjustment.tatami || 1), finals: [],
+      requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null });
   }
   const busy = new Map();
   const session = (items, sessionStart, priority = () => 0) => {
@@ -72,7 +97,7 @@ export function buildPlanning(competition) {
       do { conflict = item.competitors.flatMap((id) => busy.get(String(id)) || []).find((slot) => start < slot.end && end > slot.start); if (conflict) { start = conflict.end; end = start + item.duration; } } while (conflict);
       item.competitors.forEach((id) => busy.set(String(id), [...(busy.get(String(id)) || []), { start, end }])); cursors[tatami] = end;
       const order = ++displayOrders[tatami];
-      return { ...item, tatami, order, start, end, disciplineLabel: item.teamBoutId ? (isKata(item.discipline) ? "Kata par équipe" : "Ju-Randori par équipe") : disciplineLabel(item.discipline) };
+      return { ...item, tatami, order, start, end, disciplineLabel: item.teamNames ? (isKata(item.discipline) ? "Kata par équipe" : "Ju-Randori par équipe") : disciplineLabel(item.discipline) };
     });
   };
   const kataEntries = session(categories.filter((item) => isKata(item.discipline)), 540);
