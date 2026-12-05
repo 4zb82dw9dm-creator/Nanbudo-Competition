@@ -51,3 +51,22 @@ test("full match requires all seven sequences", () => {
   const rows = DIRECT_FLAG_ASSAULTS.map((label) => ({ label, akaFlags: 1, shiroFlags: 2 }));
   assert.equal(isFullDirectFlagMatchResolved(rows), true);
 });
+
+
+test("Torimasen resolves a zero-point sequence, survives reload and can be corrected", () => {
+  let rows = normalizeDirectFlagRows([]);
+  assert.equal(directFlagRowResult(rows[0]), "");
+  rows = setDirectFlagCount(rows, 0, "aka", 3);
+  rows = setDirectFlagCount(rows, 0, "shiro", 2);
+  rows = setDirectFlagCount(rows, 0, "torimasen", 0);
+  assert.deepEqual(scoreDirectFlagRows(rows), { akaPositive: 0, shiroPositive: 0 });
+  assert.equal(directFlagRowResult(normalizeDirectFlagRows(JSON.parse(JSON.stringify(rows)))[0]), "TORIMASEN");
+  rows = setDirectFlagCount(rows, 0, "torimasen", 0);
+  assert.equal(directFlagRowResult(rows[0]), "");
+  for (let i=0;i<7;i++) rows=setDirectFlagCount(rows,i,"torimasen",0);
+  assert.equal(isShortRandoriResolved(rows),true);
+  assert.equal(isFullDirectFlagMatchResolved(rows),true);
+  rows = setDirectFlagCount(rows, 0, "shiro", 2);
+  assert.equal(directFlagRowResult(rows[0]),"SHIRO");
+  assert.equal(scoreDirectFlagRows(rows).shiroPositive,2);
+});
