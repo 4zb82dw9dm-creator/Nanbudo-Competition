@@ -1858,15 +1858,30 @@ footer span {
 
 .control-card .penalty-list {
   margin-top: 0;
-  max-height: 42px;
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
+  align-items: flex-start;
 }
 
 .control-card .penalty-list button {
-  border-radius: 999px;
-  font-size: 0.78rem;
-  min-height: 30px;
-  padding: 0.35rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+}
+
+/* Corrections remain visible above the potentially long Maai history. */
+.control-card .penalty-list > .mai-timeline {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* On short tablet screens, allow the entire score sheet to scroll. */
+@media (max-height: 900px) {
+  .randori-control-zone {
+    position: static;
+  }
 }
 
 @media (max-width: 1100px) {
