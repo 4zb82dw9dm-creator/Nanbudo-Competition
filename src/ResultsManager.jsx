@@ -1,19 +1,28 @@
 import { downloadPdfWithDejaVu } from "./pdfExport.js";
+import { calculatePoolPodium, calculateFinalsPodium, isPoolComplete } from "./competitionLogic";
+import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 
 function ResultsManager({ competition }) {
-  const pools = competition.pools || [];
+  // Match results can arrive independently of the saved pool snapshot.
+  // Rebuild missing combat podiums from completed matches, without changing scores
+  // or inventing an outcome when a tie still needs arbitration.
+  const pools = (competition.pools || []).map((pool) => {
+    if (competitionRulesEngine.isKataDiscipline(pool.discipline) || !isPoolComplete(pool) || (pool.isManualFinal && pool.podium)) return pool;
+    if (pool.isFinalsPool) return calculateFinalsPodium(pool).pool;
+    return calculatePoolPodium(pool).pool;
+  });
   const competitors = competition.competitors || [];
   const categories = competition.categories || [];
 
   function getCompetitor(id) {
     return competitors.find(
-      (competitor) => competitor.id === id
+      (competitor) => id != null && String(competitor.id) === String(id)
     );
   }
 
   function getCategory(id) {
     return categories.find(
-      (category) => category.id === id
+      (category) => id != null && String(category.id) === String(id)
     );
   }
 
@@ -30,11 +39,25 @@ function ResultsManager({ competition }) {
     return "Égalité / non renseigné";
   }
 
-  const finishedPools = pools.filter((pool) => {
-    if (!pool.podium) return false;
-    const categoryPools = pools.filter((item) => String(item.categoryId) === String(pool.categoryId) && !item.isFinalsPool);
-    return pool.isFinalsPool || categoryPools.length !== 2;
-  });
+  function requiresCategoryFinals(pool) {
+    if (pool.isFinalsPool || pool.isManualFinal || competitionRulesEngine.isKataDiscipline(pool.discipline)) return false;
+    const qualifiers = pools.filter((item) => String(item.categoryId) === String(pool.categoryId) && !item.isFinalsPool && !item.isManualFinal);
+    return qualifiers.length === 2
+      && qualifiers.every((item) => new Set(item.competitorIds || []).size >= 3)
+      && new Set(qualifiers.flatMap((item) => item.competitorIds || [])).size >= 6;
+  }
+
+  const finishedPools = pools.filter((pool) => pool.podium && !requiresCategoryFinals(pool));
+  const qualifyingPools = pools.filter((pool) => pool.podium && requiresCategoryFinals(pool));
+  const pendingPools = pools.filter((pool) => !pool.podium && !competitionRulesEngine.isKataDiscipline(pool.discipline) && isPoolComplete(pool));
+
+  function resultTitle(pool) {
+    const category = getCategory(pool.categoryId);
+    const regularPools = pools.filter((item) => !item.isFinalsPool && String(item.categoryId) === String(pool.categoryId));
+    return !pool.isFinalsPool && regularPools.length > 1
+      ? [category?.nom, pool.nom].filter(Boolean).join(" · ")
+      : category?.nom || pool.nom || "Catégorie";
+  }
 
   function competitorName(id) {
   const competitor = getCompetitor(id);
@@ -80,7 +103,7 @@ async function printResults() {
     return `
       <article class="category">
         <p class="discipline">${category?.discipline === "kata" ? "KATA" : "COMBAT"}</p>
-        <h2>${escapeHtml(category?.nom || pool.nom || "Catégorie")}</h2>
+        <h2>${escapeHtml(resultTitle(pool))}</h2>
         <ol>
           ${rankings.map(([rank, competitorId]) => `
             <li><strong>${rank}</strong><span>${escapeHtml(competitorName(competitorId))}</span></li>
@@ -181,7 +204,7 @@ async function exportResultsPdf() {
         { label: "3e :", name: competitorName(pool.podium.thirdId) },
       ];
       if (pool.podium.fourthId) rankings.push({ label: "4e :", name: competitorName(pool.podium.fourthId) });
-      return { title: category?.nom || pool.nom || "Catégorie", rankings };
+      return { title: resultTitle(pool), rankings };
     }),
   };
 
@@ -211,7 +234,7 @@ async function exportResultsPdf() {
                   <p className="results-print-discipline">
                     {category?.discipline === "kata" ? "KATA" : "COMBAT"}
                   </p>
-                  <h2>{category?.nom || pool.nom || "Catégorie"}</h2>
+                  <h2>{resultTitle(pool)}</h2>
                   <ol>
                     <li><strong>1er</strong><span>{competitorName(pool.podium.firstId)}</span></li>
                     <li><strong>2e</strong><span>{competitorName(pool.podium.secondId)}</span></li>
@@ -255,23 +278,22 @@ async function exportResultsPdf() {
   Exporter les résultats en PDF
 </button>      </div>
 
-        <section className="results-progressive" aria-label="Matchs validés">
-        <h3>Résultats des matchs validés ({validatedMatches.length})</h3>
-        <p>Consultation organisateurs · mise à jour après chaque validation.</p>
-        {validatedMatches.length === 0 ? <p>Aucun match validé pour le moment.</p> : (
-          <div className="competition-list">
-            {validatedMatches.map(({ match, pool, category }) => (
-              <article className="competition" key={`${pool.id}-${match.id}`}>
-                <p className="surtitle">{category?.nom || pool.nom || "Catégorie"} · {match.discipline || category?.discipline || "Combat"}</p>
-                <p><strong>AKA :</strong> {competitorName(match.akaId)} · <strong>SHIRO :</strong> {competitorName(match.shiroId)}</p>
-                <p><strong>Vainqueur :</strong> {matchWinner(match)}</p>
-                {(match.scoreAka != null || match.scoreShiro != null) && <p><strong>Score :</strong> AKA {match.scoreAka ?? "—"} / SHIRO {match.scoreShiro ?? "—"}</p>}
-                {match.endedAt && <p><small>Validé le {new Date(match.endedAt).toLocaleString("fr-FR")}</small></p>}
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      {qualifyingPools.length > 0 && <section className="results-progressive" aria-label="Classements des poules qualificatives">
+        <h3>Classements des poules terminées ({qualifyingPools.length})</h3>
+        <p>Classements de poule · le podium de la catégorie sera publié après les finales.</p>
+        <div className="competition-list">{qualifyingPools.map((pool) => (
+          <article className="competition" key={pool.id}>
+            <h3>{resultTitle(pool)}</h3>
+            <div className="ranking-table">{(pool.rankingLocked || []).map((entry, index) => (
+              <div className="ranking-row" key={entry.competitorId}><strong>{index + 1}{index === 0 ? "er" : "e"}</strong><span>{competitorName(entry.competitorId)}</span></div>
+            ))}</div>
+          </article>
+        ))}</div>
+      </section>}
+      {pendingPools.length > 0 && <section className="results-progressive" aria-label="Poules en attente de départage">
+        <h3>Poules terminées · résultat en attente</h3>
+        {pendingPools.map((pool) => <p key={pool.id}><strong>{resultTitle(pool)}</strong> · {pool.isFinalsPool ? "Vainqueur à déterminer" : "Départage nécessaire avant le classement définitif"}</p>)}
+      </section>}
 
       <h3>Classements définitifs</h3>
 
@@ -304,7 +326,7 @@ async function exportResultsPdf() {
                   </p>
 
                   <h3>
-                    {category?.nom || pool.nom}
+                    {resultTitle(pool)}
                   </h3>
 
                   <p>
@@ -362,6 +384,24 @@ async function exportResultsPdf() {
           })}
         </div>
       )}
+        <section className="results-progressive" aria-label="Matchs validés">
+        <h3>Résultats des matchs validés ({validatedMatches.length})</h3>
+        <p>Consultation organisateurs · mise à jour après chaque validation.</p>
+        {validatedMatches.length === 0 ? <p>Aucun match validé pour le moment.</p> : (
+          <div className="competition-list">
+            {validatedMatches.map(({ match, pool, category }) => (
+              <article className="competition" key={`${pool.id}-${match.id}`}>
+                <p className="surtitle">{resultTitle(pool)} · {match.discipline || category?.discipline || "Combat"}</p>
+                <p><strong>AKA :</strong> {competitorName(match.akaId)} · <strong>SHIRO :</strong> {competitorName(match.shiroId)}</p>
+                <p><strong>Vainqueur :</strong> {matchWinner(match)}</p>
+                {(match.scoreAka != null || match.scoreShiro != null) && <p><strong>Score :</strong> AKA {match.scoreAka ?? "—"} / SHIRO {match.scoreShiro ?? "—"}</p>}
+                {match.endedAt && <p><small>Validé le {new Date(match.endedAt).toLocaleString("fr-FR")}</small></p>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
     </div>
   );
 }
