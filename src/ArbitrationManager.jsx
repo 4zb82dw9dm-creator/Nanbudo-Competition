@@ -159,7 +159,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
       stopped = true;
       clearInterval(interval);
     };
-  }, [competition.id, selectedPool?.id, selectedMatch?.id, selectedMatch?.statut, selectedMatch?.discipline]);
+  }, [competition.id, selectedPool?.id, selectedMatch?.id, selectedMatch?.statut, selectedMatch?.discipline, selectedMatch?.akaId, selectedMatch?.shiroId]);
 
   function nextPassageFor(pool, match) {
     const group = matchesByTatami.find((item) => item.tatami === String(match.tatami || "Non affecté"));
@@ -229,6 +229,17 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
       <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", alignItems: "center" }}><strong>ÉQUIPE D’ARBITRAGE · TATAMI {tatami}</strong><span style={{ fontWeight: 700 }}>{editable ? `${tableStatus} · Cliquez sur un nom pour modifier l’équipe fixe` : tableStatus}</span></div>
       <div className="match-referee-grid">{refereeSlots.map((slot) => { const assignment = team[slot] || {}; const editingKey = `tatami-${tatami}:${slot}`; const isEditing = editable && editingRefereeSlot === editingKey; return <div className="match-referee-slot" key={slot}><div className="match-referee-role">{slot}</div>{isEditing ? <select autoFocus value={String(assignment.refereeId || "")} onChange={(event) => updateTatamiReferee(tatami, slot, event.target.value)}><option value="">— Non affecté —</option>{referees.map((referee) => { const occupied = occupiedPosition(competition.refereeAssignments, tatami, slot, referee.id); return <option key={referee.id} value={String(referee.id)} disabled={Boolean(occupied)}>{referee.nom} {referee.prenom}{referee.club ? ` · ${referee.club}` : ""}{occupied ? ` · déjà affecté : Tatami ${occupied.tatami} / ${occupied.slot}` : ""}</option>; })}</select> : editable ? <button type="button" className="match-referee-name" onClick={() => setEditingRefereeSlot(editingKey)}>{refereeName(assignment)}<small>Modifier pour les prochains matchs</small></button> : <div className="match-referee-static">{refereeName(assignment)}</div>}</div>; })}</div>
     </div>;
+  }
+
+  async function swapSelectedFighters() {
+    if (!selectedMatch || selectedMatch.statut === "Terminé" || !selectedMatch.akaId || !selectedMatch.shiroId) return;
+    const swapped = { ...selectedMatch, akaId: selectedMatch.shiroId, shiroId: selectedMatch.akaId };
+    onUpdateCompetition({ ...competition, pools: pools.map((pool) => pool.id === selectedPool.id ? { ...pool, matches: pool.matches.map((match) => match.id === swapped.id ? swapped : match) } : pool) });
+    try {
+      await saveMatchResult(competition.id, selectedPool.id, swapped);
+    } catch (error) {
+      console.warn("Inversion AKA/SHIRO conservée localement", error);
+    }
   }
 
   async function saveMatch(result) {
@@ -401,7 +412,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     const category = getCategory(selectedPool.categoryId);
     const matchProps = { ...selectedMatch, aka: getCompetitor(selectedMatch.akaId), shiro: getCompetitor(selectedMatch.shiroId), competitor: getCompetitor(selectedMatch.competitorId || selectedMatch.akaId), categoryName: category?.nom, poolName: selectedPool.nom, poolId: selectedPool.id, competitionId: competition.id };
     const liveSheetKey = arbitrationSheetKey(matchProps);
-    return <div className="arbitration-manager"><button className="back-button" onClick={() => setSelected(null)}>← Retour aux matchs</button><div className="match-meta arbitration-match-meta"><p><strong>Discipline</strong>{disciplineLabel(selectedMatch.discipline)}</p><p><strong>Catégorie</strong>{category?.nom || "Non renseignée"}</p><p><strong>Poule</strong>{selectedPool.nom || selectedPool.id || "Non renseignée"}</p></div>{renderRefereeTeam(selectedMatch.tatami, selectedMatch.discipline, true)}{selectedMatch.isKataTieBreak && <div style={{ margin: "12px 0 18px", padding: "14px 16px", border: "2px solid #caa52f", borderRadius: "12px", background: "#fff8dc" }}><strong>DÉPARTAGE KATA · TOUR {selectedMatch.kataTieBreakRound}</strong><div style={{ marginTop: "6px" }}>{selectedMatch.kataTieBreakMode}. Le podium restera bloqué jusqu'à la fin du départage.</div></div>}{renderNextPassage(selectedPool, selectedMatch)}{competitionRulesEngine.isKataDiscipline(selectedMatch.discipline) ? <KataSheet key={liveSheetKey} match={matchProps} onSave={saveMatch} /> : <MatchManager key={liveSheetKey} match={matchProps} onSave={saveMatch} />}</div>;
+    return <div className="arbitration-manager"><button className="back-button" onClick={() => setSelected(null)}>← Retour aux matchs</button><div className="match-meta arbitration-match-meta"><p><strong>Discipline</strong>{disciplineLabel(selectedMatch.discipline)}</p><p><strong>Catégorie</strong>{category?.nom || "Non renseignée"}</p><p><strong>Poule</strong>{selectedPool.nom || selectedPool.id || "Non renseignée"}</p></div>{renderRefereeTeam(selectedMatch.tatami, selectedMatch.discipline, true)}{selectedMatch.isKataTieBreak && <div style={{ margin: "12px 0 18px", padding: "14px 16px", border: "2px solid #caa52f", borderRadius: "12px", background: "#fff8dc" }}><strong>DÉPARTAGE KATA · TOUR {selectedMatch.kataTieBreakRound}</strong><div style={{ marginTop: "6px" }}>{selectedMatch.kataTieBreakMode}. Le podium restera bloqué jusqu'à la fin du départage.</div></div>}{renderNextPassage(selectedPool, selectedMatch)}{competitionRulesEngine.isKataDiscipline(selectedMatch.discipline) ? <KataSheet key={liveSheetKey} match={matchProps} onSave={saveMatch} /> : <MatchManager key={liveSheetKey} match={matchProps} onSave={saveMatch} onSwapFighters={swapSelectedFighters} />}</div>;
   }
 
   if (showControl) return <div className="arbitration-manager"><button className="back-button" type="button" onClick={() => setShowControl(false)}>← Vue arbitrage</button><CompetitionControl competition={competition} onUpdateCompetition={onUpdateCompetition} onOpenMatch={(poolId, matchId) => { setShowControl(false); setSelected({ poolId, matchId }); }} /></div>;
