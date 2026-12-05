@@ -40,11 +40,12 @@ export function normalizeDirectFlagRows(rows = [], labels = DIRECT_FLAG_ASSAULTS
 }
 
 export function isDirectFlagRowResolved(row) {
-  return normalizeFlagCount(row?.akaFlags) > 0 || normalizeFlagCount(row?.shiroFlags) > 0;
+  return row?.torimasen === true || normalizeFlagCount(row?.akaFlags) > 0 || normalizeFlagCount(row?.shiroFlags) > 0;
 }
 
 export function directFlagRowResult(row) {
   if (!isDirectFlagRowResolved(row)) return "";
+  if (row?.torimasen === true) return "TORIMASEN";
   const aka = normalizeFlagCount(row?.akaFlags);
   const shiro = normalizeFlagCount(row?.shiroFlags);
   if (aka > shiro) return "AKA";
@@ -69,9 +70,12 @@ export function isShortRandoriResolved(rows = []) {
 }
 
 export function setDirectFlagCount(rows, rowIndex, side, value) {
+  if (side === "torimasen") return rows.map((row, index) => index === rowIndex
+    ? { ...row, akaFlags: 0, shiroFlags: 0, torimasen: !row.torimasen }
+    : row);
   const key = side === "aka" ? "akaFlags" : "shiroFlags";
   const nextValue = normalizeFlagCount(value);
   return rows.map((row, index) => index === rowIndex
-    ? { ...row, [key]: normalizeFlagCount(row[key]) === nextValue ? 0 : nextValue }
+    ? { ...row, torimasen: false, [key]: normalizeFlagCount(row[key]) === nextValue ? 0 : nextValue }
     : row);
 }
