@@ -200,8 +200,14 @@ export function buildPoolsForCategory(category, options = {}) {
   });
 }
 
-function kataScore(match) {
-  return match?.statut === "Terminé" ? Number(match.finalScore ?? match.akaScore ?? 0) : null;
+export function kataScore(match) {
+  if (match?.statut !== "Terminé") return null;
+  // Recalculate from the original five notes, including passages saved before the total replaced the average.
+  if (Array.isArray(match.kataScores) && match.kataScores.length === 5 && match.kataScores.every(n => n !== "" && n != null && Number.isFinite(Number(n)))) {
+    const result = competitionRulesEngine.calculateKataPoints(match.kataScores);
+    if (result) return Number(result.total.toFixed(1));
+  }
+  return Number(match.finalScore ?? match.akaScore ?? 0);
 }
 
 function kataScoreVector(pool, competitorId) {
