@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculatePoolPodium, calculateRanking, generateMatches } from "../src/competitionLogic.js";
+import { calculatePoolPodium, calculateRanking, kataScore, generateMatches } from "../src/competitionLogic.js";
 import { estimateCategoryDuration } from "../src/planningLogic.js";
 
 const category = { id: "kata-a", discipline: "kata_individuel", kataGroup: "Kata 2" };
@@ -53,4 +53,13 @@ test("planning Kata compte bien les deux rounds et le combat utilise 6 minutes",
   assert.equal(estimateCategoryDuration([{ ...kataPool, matches: Array(30).fill({}) }]), 15);
   assert.equal(estimateCategoryDuration([{ ...kataPool, competitorIds: ["A", "B", "C", "D"] }]), 20);
   assert.equal(estimateCategoryDuration([combatPool]), 45);
+});
+
+test("Kata retient la somme des trois notes centrales, même pour les passages enregistrés avec l'ancienne moyenne", () => {
+  const match = { statut: "Terminé", kataScores: [5, 5.1, 5.2, 5.2, 5.3], finalScore: 5.2 };
+  assert.equal(kataScore(match), 15.5);
+  assert.equal(kataScore({...match, finalScore: 15.5}), 15.5);
+  assert.equal(kataScore({...match, statut: "À jouer"}), null);
+  const pool = { discipline: "kata_individuel", competitorIds: ["A"], matches: [{...match, competitorId: "A", kataRound: 1}, {...match, competitorId: "A", kataRound: 2}] };
+  assert.equal(calculateRanking(pool)[0].kataTotal, 31);
 });
