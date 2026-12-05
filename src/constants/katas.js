@@ -12,6 +12,7 @@ export const KATA_2_KATAS = [
   "Sampo Sho",
   "Seipai",
   "Shin Tajima",
+  "Kaguya Hime",
 ];
 
 export const KATA_GROUPS = {
