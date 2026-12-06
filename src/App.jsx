@@ -80,8 +80,19 @@ function mergePools(localPools = [], remotePools = []) {
   });
   // A manually merged pool supersedes its original, unplayed pools.
   // Keep any pool with recorded progress rather than silently deleting results.
-  const uniquePools = merged.filter((pool) => String(pool.id).endsWith("-fusion") && / · Poule unique$/.test(pool.nom || ""));
+  // A newer complete partition replaces its previous unplayed single pool.
+  // Never discard recorded results or a partial/overlapping partition.
+  const superseded = new Set(merged.filter(pool => {
+    if (!/ · Poule unique$/.test(pool.nom || "") || pool.podium || (pool.matches || []).some(m => m.statut !== "À jouer")) return false;
+    const original = new Set((pool.competitorIds || []).map(String));
+    const parts = merged.filter(p => String(p.categoryId) === String(pool.categoryId) && p.discipline === pool.discipline && / · Poule \d+$/.test(p.nom || "") &&
+      Number(String(p.id).split("-")[0]) > (Number(String(pool.id).split("-")[0]) || 0));
+    const members = parts.flatMap(p => (p.competitorIds || []).map(String));
+    return parts.length >= 2 && members.length === original.size && new Set(members).size === original.size && members.every(id => original.has(id));
+  }).map(p => String(p.id)));
+  const uniquePools = merged.filter((pool) => !superseded.has(String(pool.id)) && String(pool.id).endsWith("-fusion") && / · Poule unique$/.test(pool.nom || ""));
   return merged.filter((pool) => {
+    if (superseded.has(String(pool.id))) return false;
     if (pool.podium || (pool.matches || []).some((match) => match.statut !== "À jouer")) return true;
     return !uniquePools.some((replacement) => {
       if (String(replacement.id) === String(pool.id) || String(replacement.categoryId) !== String(pool.categoryId) || replacement.discipline !== pool.discipline) return false;
