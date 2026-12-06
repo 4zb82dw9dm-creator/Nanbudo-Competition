@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { buildAutomaticCategories, disciplineLabel } from "./competitionLogic";
+import { buildAutomaticCategories, disciplineLabel, generateMatches } from "./competitionLogic";
 import { getValidKataGroup, KATA_GROUP_OPTIONS } from "./constants/katas";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 import { categoryAgeCompetitionRule, categorySexes } from "./categoryRules";
@@ -31,12 +31,31 @@ function CategoriesManager({ competition, onUpdateCompetition }) {
     const kataRules = competitionRulesEngine.isKataDiscipline(discipline)
       ? [...new Set(competitorIds.map((id) => categoryAgeCompetitionRule({ competitorIds: [id] }, competitors)?.kataGroup).filter(Boolean))]
       : [];
+    const selectedCategoryIds = new Set(selectedIds.map(String));
+    const affectedPools = (competition.pools || []).filter(pool => selectedCategoryIds.has(String(pool.categoryId)));
+    if (affectedPools.some(pool => pool.podium || (pool.matches || []).some(match => match.statut !== "À jouer"))) return alert("Impossible de fusionner des catégories dont les épreuves ont commencé.");
     if (!window.confirm("Confirmer la fusion manuelle ? Les règles automatiques d’âge, de sexe, de grade, de poids et de niveau peuvent être dépassées. Vérifiez la sécurité des compétiteurs et la liste de katas applicable.")) return;
     const kataGroup = competitionRulesEngine.isKataDiscipline(discipline) ? (kataRules.length === 1 ? kataRules[0] : getValidKataGroup(selected.find((category) => category.kataGroup)?.kataGroup)) : "";
     const mergedSexes = [...new Set(selected.flatMap((category) => categorySexes(category, competitors)))];
     const manualMixed = mergedSexes.length > 1;
     const merged = { id: Date.now(), nom: categoryName.trim() || `Fusion · ${selected.map((category) => category.nom).join(" + ")}`, discipline, kataGroup, competitorIds, sexe: manualMixed ? "Mixte" : mergedSexes[0] || selected[0].sexe, statut: "Prête", manual: true, manualMixed };
-    onUpdateCompetition({ ...competition, categories: [...categories.filter((category) => !selectedIds.some((id) => String(id) === String(category.id))), merged], pools: [] });
+    // Only replace pools belonging to the selected categories. If neither
+    // category had a pool, keep the merged category unassigned until requested.
+    const unaffectedPools = (competition.pools || []).filter(pool => !selectedCategoryIds.has(String(pool.categoryId)));
+    const tatami = affectedPools[0]?.tatami || 1;
+    const mergedPools = affectedPools.length ? [{
+      id: `${Date.now()}-${merged.id}-fusion`,
+      categoryId: merged.id,
+      discipline: merged.discipline,
+      nom: `${merged.nom} · Poule unique`,
+      competitorIds,
+      tatami,
+      matches: generateMatches(competitorIds, merged, 0, tatami),
+      statut: "Tableau généré",
+      rankingLocked: [],
+      podium: null,
+    }] : [];
+    onUpdateCompetition({ ...competition, categories: [...categories.filter((category) => !selectedCategoryIds.has(String(category.id))), merged], pools: [...unaffectedPools, ...mergedPools] });
     setSelectedIds([]); setCategoryName("");
   }
   function splitCompetitor(category, competitorId) {
