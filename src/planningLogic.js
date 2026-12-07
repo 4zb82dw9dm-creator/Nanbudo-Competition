@@ -82,7 +82,7 @@ export function buildPlanning(competition) {
     const categoryId = "team-planning-ju-randori-pool";
     const fallback = combatBouts.map(b=>adjustments["team-planning-"+b.id]).find(Boolean) || {};
     const adjustment = {...fallback,...adjustments[categoryId]};
-    categories.push({categoryId,pools:[],sourceOrder:categories.length,name:"Ju-Randori par équipe · Poule unique",discipline:"ju_randori_equipe",teamBoutIds:combatBouts.map(b=>b.id),teamNames:combatTeams.map(t=>t.name),competitors:[...new Set(combatTeams.flatMap(t=>t.memberIds||[]))],duration:combatBouts.length*10,tatami:Number(adjustment.tatami||1),finals:[],requestedOrder:adjustment.order??null,requestedStart:adjustment.start??null});
+    categories.push({categoryId,pools:[],sourceOrder:categories.length,name:"Ju-Randori par équipe · Poule unique",discipline:"ju_randori_equipe",teamBoutIds:combatBouts.map(b=>b.id),teamBoutId:combatBouts.length===1?combatBouts[0].id:undefined,teamNames:combatTeams.map(t=>t.name),competitors:[...new Set(combatTeams.flatMap(t=>t.memberIds||[]))],duration:combatBouts.length*10,tatami:Number(adjustment.tatami||1),finals:[],requestedOrder:adjustment.order??null,requestedStart:adjustment.start??null});
   }
   // Registered Kata teams must remain visible even before their sequential event
   // is generated (including competitions containing legacy team confrontations).
