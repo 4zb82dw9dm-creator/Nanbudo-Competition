@@ -1,26 +1,36 @@
 export const FFK_SEASON_START_YEAR = 2026;
 
+// FFK 2026–2027, règlement des compétitions, pages 18–20.
 export const FFK_BIRTH_YEAR_CATEGORIES_2026_2027 = [
-  { id: "mini-poussins", label: "Mini-poussins", from: 2021, to: 2022 },
-  { id: "poussins", label: "Poussins", from: 2019, to: 2020 },
-  { id: "pupilles", label: "Pupilles", from: 2017, to: 2018 },
-  { id: "benjamins", label: "Benjamins", from: 2015, to: 2016 },
-  { id: "minimes", label: "Minimes", from: 2013, to: 2014 },
-  { id: "cadets", label: "Cadets", from: 2011, to: 2012 },
-  { id: "juniors", label: "Juniors", from: 2009, to: 2010 },
-  { id: "seniors", label: "Seniors", from: 1987, to: 2008 },
-  { id: "veterans", label: "Vétérans", from: null, to: 1986 },
+  { id: "mini-poussins", label: "Mini-poussins", from: 2020, to: 2021 },
+  { id: "poussins", label: "Poussins", from: 2018, to: 2019 },
+  { id: "pupilles", label: "Pupilles", from: 2016, to: 2017 },
+  { id: "benjamins", label: "Benjamins", from: 2014, to: 2015 },
+  { id: "minimes", label: "Minimes", from: 2012, to: 2013 },
+  { id: "cadets", label: "Cadets", from: 2010, to: 2011 },
+  { id: "juniors", label: "Juniors", from: 2008, to: 2009 },
+  // Senior is the default adult division; Espoirs and Vétérans overlap it.
+  { id: "seniors", label: "Seniors", from: null, to: 2007 },
 ];
+export const FFK_CATEGORY_OPTIONS = [...FFK_BIRTH_YEAR_CATEGORIES_2026_2027.map(c => c.label), "Espoirs", "Vétérans", "Catégorie à vérifier"];
+
+export function ffkCategoryRank(label) {
+  const rank = FFK_CATEGORY_OPTIONS.indexOf(label);
+  return rank === -1 ? FFK_CATEGORY_OPTIONS.length : rank;
+}
+
 
 export function categoryFromBirthYear(dateNaissance, fallbackAge = null) {
-  const birthYear = Number(String(dateNaissance || "").slice(0, 4));
+  const rawDate = String(dateNaissance || "").trim();
+  const yearMatch = rawDate.match(/^(\d{4})(?:$|[-/])/ ) || rawDate.match(/(?:^|[-/])(\d{4})$/);
+  const birthYear = yearMatch ? Number(yearMatch[1]) : NaN;
   if (Number.isFinite(birthYear) && birthYear > 1900) {
     return FFK_BIRTH_YEAR_CATEGORIES_2026_2027.find(({ from, to }) =>
       (from === null || birthYear >= from) && (to === null || birthYear <= to)
     )?.label || "Catégorie à vérifier";
   }
   const age = Number(fallbackAge);
-  if (!Number.isFinite(age)) return "Catégorie à vérifier";
+  if (fallbackAge === null || fallbackAge === undefined || fallbackAge === "" || !Number.isFinite(age) || age < 4) return "Catégorie à vérifier";
   if (age <= 5) return "Mini-poussins";
   if (age <= 7) return "Poussins";
   if (age <= 9) return "Pupilles";
@@ -28,8 +38,7 @@ export function categoryFromBirthYear(dateNaissance, fallbackAge = null) {
   if (age <= 13) return "Minimes";
   if (age <= 15) return "Cadets";
   if (age <= 17) return "Juniors";
-  if (age <= 39) return "Seniors";
-  return "Vétérans";
+  return "Seniors";
 }
 
 export const CHILD_DISCIPLINE_MAX_AGE = 11;
@@ -37,7 +46,7 @@ export const CHILD_DISCIPLINE_MAX_AGE = 11;
 export function categoryCompetitionRule(ageGroup) {
   if (["Mini-poussins", "Poussins"].includes(ageGroup)) return { ageGroup, kataGroup: "Kata 0", combatDisciplines: ["randori"] };
   if (["Pupilles", "Benjamins"].includes(ageGroup)) return { ageGroup, kataGroup: "Kata 1", combatDisciplines: ["randori"] };
-  if (["Minimes", "Cadets", "Juniors", "Seniors", "Vétérans"].includes(ageGroup)) return { ageGroup, kataGroup: "Kata 2", combatDisciplines: ["ju_randori"] };
+  if (["Minimes", "Cadets", "Juniors", "Espoirs", "Seniors", "Vétérans"].includes(ageGroup)) return { ageGroup, kataGroup: "Kata 2", combatDisciplines: ["ju_randori"] };
   return null;
 }
 
@@ -159,4 +168,26 @@ export function splitCategoryBySex(category, competitors = []) {
 
 export function prepareCategoriesForPools(categories = [], competitors = []) {
   return categories.flatMap((category) => splitCategoryBySex(normalizeCategoryForAge(category, competitors), competitors));
+}
+
+// Derive the FFK label from the birth date, retaining an explicitly selected
+// overlapping adult division when it is eligible.
+export function competitorFfkCategory(competitor = {}) {
+  const category = categoryFromBirthYear(competitor.dateNaissance, competitor.age);
+  if (category === "Seniors") {
+    const raw = String(competitor.dateNaissance || "").trim();
+    const match = raw.match(/^(\d{4})(?:$|[-/])/) || raw.match(/(?:^|[-/])(\d{4})$/);
+    const year = match ? Number(match[1]) : NaN;
+    if (competitor.ageGroup === "Espoirs" && year >= 2005 && year <= 2007) return "Espoirs";
+    if (competitor.ageGroup === "Vétérans" && year <= 1990) return "Vétérans";
+  }
+  return category;
+}
+
+export function ffkCategoryName(name, competitorIds = [], competitors = []) {
+  const ids = new Set(competitorIds.map(String));
+  const groups = [...new Set(competitors.filter(c => ids.has(String(c.id))).map(competitorFfkCategory))]
+    .filter(label => label !== "Catégorie à vérifier").sort((a,b) => ffkCategoryRank(a)-ffkCategoryRank(b));
+  if (!groups.length) return name;
+  return String(name || "").replace(/(^| · )(\d{1,2}(?:\s*[-–—]\s*\d{1,2})?\s*ans)(?= · |$)/gi, (_, prefix) => prefix + groups.join(" / "));
 }
