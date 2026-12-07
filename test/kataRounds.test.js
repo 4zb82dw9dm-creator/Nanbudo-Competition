@@ -46,13 +46,14 @@ test("égalité après les deux rounds déclenche un départage Kata", () => {
   assert.equal(result.pool.statut, "En attente de départage");
 });
 
-test("planning Kata compte bien les deux rounds et le combat utilise 6 minutes", () => {
+test("planning Kata compte bien les deux rounds et le combat utilise le barème mesuré", () => {
   const kataPool = { discipline: "kata_individuel", competitorIds: ["A", "B", "C"], matches: Array.from({ length: 6 }, () => ({})) };
   const combatPool = { discipline: "ju_randori", competitorIds: ["A", "B", "C", "D"], matches: Array.from({ length: 6 }, () => ({})) };
-  assert.equal(estimateCategoryDuration([kataPool]), 15);
-  assert.equal(estimateCategoryDuration([{ ...kataPool, matches: Array(30).fill({}) }]), 15);
-  assert.equal(estimateCategoryDuration([{ ...kataPool, competitorIds: ["A", "B", "C", "D"] }]), 20);
-  assert.equal(estimateCategoryDuration([combatPool]), 45);
+  assert.equal(estimateCategoryDuration([kataPool]), 12);
+  assert.equal(estimateCategoryDuration([{ ...kataPool, matches: Array(30).fill({}) }]), 12);
+  assert.equal(estimateCategoryDuration([{ ...kataPool, competitorIds: ["A", "B", "C", "D"] }]), 16);
+  assert.equal(estimateCategoryDuration([combatPool]), 35);
+  assert.equal(estimateCategoryDuration([{ ...combatPool, discipline: "randori" }]), 25);
 });
 
 test("Kata retient la somme des trois notes centrales, même pour les passages enregistrés avec l'ancienne moyenne", () => {
