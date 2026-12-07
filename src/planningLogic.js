@@ -6,20 +6,24 @@ export const minutesToTime = (minutes) => `${String(Math.floor(minutes / 60)).pa
 
 const hasAutomaticFinals = (pools = []) => { const qualifiers = pools.filter(pool => !pool.isFinalsPool && !pool.isManualFinal); return qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6; };
 
-// Two passes of 2.5 minutes per registered athlete or team, regardless of match records.
-export const kataDuration = (count) => count * 5;
+// Two passes of 2 minutes per registered athlete or team.
+export const kataDuration = (count) => count * 4;
+
+// Calibrage SUD TEST : Randori 2m52, Ju-Randori 4m44, marge de transition incluse.
+export const combatPassageMinutes = (discipline) => discipline === "randori" ? 3.5 : 5.5;
 
 export function estimateCategoryDuration(pools = []) {
   if (isKata(pools[0]?.discipline)) return kataDuration(new Set(pools.filter(pool => !pool.isFinalsPool).flatMap(pool => (pool.competitorIds || []).map(String))).size);
   const matches = pools.filter((pool) => !pool.isFinalsPool).reduce((total, pool) => total + (pool.matches?.length || 0), 0);
-  const passageMinutes = 6;
-  const finalsMinutes = !isKata(pools[0]?.discipline) && hasAutomaticFinals(pools) ? 12 : 0;
-  return Math.max(15, Math.ceil(((matches * passageMinutes) + finalsMinutes) / 5) * 5) + 5;
+  const passageMinutes = combatPassageMinutes(pools[0]?.discipline);
+  const finalsMinutes = !isKata(pools[0]?.discipline) && hasAutomaticFinals(pools) ? 2 * passageMinutes : 0;
+  return Math.max(5, Math.ceil((matches * passageMinutes + finalsMinutes + 2) / 5) * 5);
 }
 
 function categoryLoad(category) {
+  if (Number.isFinite(category.duration)) return category.duration;
   const count = category.competitorIds?.length || 0;
-  return isKata(category.discipline) ? kataDuration(count) : Math.max(15, count * (count - 1) / 2 * 6) + 5;
+  return isKata(category.discipline) ? kataDuration(count) : Math.max(15, count * (count - 1) / 2 * combatPassageMinutes(category.discipline)) + 2;
 }
 
 function assignPhase(categories, tatamiCount, result) {
@@ -39,11 +43,12 @@ function combatDisciplinePriority(discipline = "") {
 
 export function buildPlanning(competition) {
   const groups = new Map();
-  (competition.pools || []).filter((pool) => !pool.isManualFinal).forEach((pool) => { const key = String(pool.categoryId || pool.id); groups.set(key, [...(groups.get(key) || []), pool]); });
+  const teamCombatBouts = (competition.teamBouts || []).some(bout => bout.kind === "ju_randori_equipe");
+  (competition.pools || []).filter((pool) => !pool.isManualFinal && !(teamCombatBouts && pool.discipline === "ju_randori_equipe" && !(pool.matches || []).some(match => match.statut === "Terminé"))).forEach((pool) => { const key = String(pool.categoryId || pool.id); groups.set(key, [...(groups.get(key) || []), pool]); });
   const adjustments = competition.planningAdjustments || {};
   const categories = [...groups].map(([categoryId, allPools], sourceOrder) => { const pools = allPools.filter((pool) => !pool.isFinalsPool); const finalsPool = allPools.find((pool) => pool.isFinalsPool); return ({ categoryId, pools, sourceOrder,
     name: pools[0].nom?.replace(/ · Poule \d+$/, "") || "Catégorie", discipline: pools[0].discipline,
-    competitors: [...new Set(pools.flatMap((pool) => pool.competitorIds || []))], duration: estimateCategoryDuration(pools),
+    competitors: [...new Set(pools.flatMap((pool) => pool.competitorIds || []))], duration: estimateCategoryDuration(pools), finalMinutes: combatPassageMinutes(pools[0].discipline),
     tatami: Number(adjustments[categoryId]?.tatami || pools[0].tatami || 1),
     finals: !isKata(pools[0].discipline) && hasAutomaticFinals(pools) ? [
       { label: "PETITE FINALE — 3e et 4e places", participants: "2e Poule 1 contre 2e Poule 2", match: finalsPool?.matches?.find((match) => match.finalType === "bronze") },
@@ -116,7 +121,7 @@ export function buildPlanning(competition) {
     const start = Math.max(combatStart, ...prior.map((entry) => entry.end)) + earlierManual * 10;
     return { categoryId: String(pool.id), pools: [pool], name: pool.nom, discipline: pool.discipline,
       disciplineLabel: "FINALE MANUELLE", competitors: pool.competitorIds || [],
-      tatami, start, end: start + 10, duration: 10, order: prior.length + earlierManual + 1,
+      tatami, start, end: start + 10, duration: 10, finalMinutes: 10, order: prior.length + earlierManual + 1,
       finals: [{ label: "FINALE MANUELLE", participants: "AKA contre SHIRO", match: pool.matches?.[0] }] };
   });
   combatEntries.push(...manualFinalEntries);
