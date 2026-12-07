@@ -66,12 +66,9 @@ export function getEligibleDisciplines(inscription) {
 
 // Team combat is a single round-robin event; individual-derived pools are obsolete.
 const TEAM_COMBAT_CATEGORY_ID = "team-category-ju-randori";
-function isTeamCombatRegistration(c) {
-  return c.typeInscription !== "Arbitre" && (c.juRandoriEquipe === true || getRegistrationCategories(c).some(r => disciplineIdFromRegistrationCategory(r) === "ju_randori_equipe"));
-}
 function teamCombatCategory(people, teams = []) {
   const members = new Set(teams.flatMap(t => t.memberIds || []).map(String));
-  const ids = people.filter(c => isTeamCombatRegistration(c) || members.has(String(c.id))).map(c=>c.id);
+  const ids = people.filter(c => members.has(String(c.id))).map(c=>c.id);
   const known = new Set(ids.map(String));
   for (const id of teams.flatMap(t => t.memberIds || [])) if (!known.has(String(id))) { ids.push(id); known.add(String(id)); }
   if (!ids.length) return null;
@@ -80,7 +77,7 @@ function teamCombatCategory(people, teams = []) {
 export function normalizeTeamCombatPool(competition) {
   const teams = (competition.teamEntries || []).filter(t => t.kind === "ju_randori_equipe");
   const group = teamCombatCategory(competition.competitors || [], teams);
-  if (!group && !teams.length) return competition;
+  if (!group && !teams.length && !(competition.categories || []).some(c=>c.id===TEAM_COMBAT_CATEGORY_ID)) return competition;
   const pools = competition.pools || [];
   const obsolete = pools.filter(p => p.discipline === "ju_randori_equipe" && !p.podium && !p.rankingLocked?.length && (p.matches || []).every(m => m.statut === "À jouer" && m.akaScore == null && m.shiroScore == null && !m.winnerId));
   const obsoleteIds = new Set(obsolete.map(p => String(p.id)));
