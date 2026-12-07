@@ -524,11 +524,23 @@ export function compactFusionName(category, competitors = []) {
   const discipline = competitionRulesEngine.isKataDiscipline(category.discipline) ? category.kataGroup || "Kata" : disciplineLabel(category.discipline);
   return ["Fusion", discipline, [ages, sexes].filter(Boolean).join(" "), belts, names].filter(Boolean).join(" · ");
 }
+export function renameCompetitionCategory(competition, categoryId, value) {
+  const name = String(value ?? "").trim();
+  if (!name || !(competition.categories || []).some(c => String(c.id) === String(categoryId))) return competition;
+  return compactCompetitionFusionNames({
+    ...competition,
+    categories: competition.categories.map(c => String(c.id) === String(categoryId) ? {...c, nom: name, customName: name} : c)
+  });
+}
 export function compactCompetitionFusionNames(competition) {
-  const categories = (competition.categories || []).map(c => ({...c, nom: /^Fusion\s*·/i.test(c.nom || "") ? compactFusionName(c, competition.competitors) : ffkCategoryName(c.nom, c.competitorIds, competition.competitors)}));
+  const categories = (competition.categories || []).map(c => ({...c, nom: c.customName || (/^Fusion\s*·/i.test(c.nom || "") ? compactFusionName(c, competition.competitors) : ffkCategoryName(c.nom, c.competitorIds, competition.competitors))}));
   const byId = new Map(categories.map(c => [String(c.id), c]));
   const pools = (competition.pools || []).map(p => {
     const c = byId.get(String(p.categoryId));
+    if (c?.customName && !p.isFinalsPool) {
+      const suffix = (p.nom || "").match(/ · (Poule (?:\d+|unique)|Finales?)$/i)?.[0] || "";
+      return {...p, nom: c.customName + suffix};
+    }
     if (!c || !/^Fusion\s*·/i.test(c.nom || "")) return {...p, nom: ffkCategoryName(p.nom, p.competitorIds, competition.competitors)};
     const suffix = (p.nom || "").match(/ · (Poule (?:\d+|unique)|Finales?)$/i)?.[0] || "";
     return {...p, nom: c.nom + suffix};
