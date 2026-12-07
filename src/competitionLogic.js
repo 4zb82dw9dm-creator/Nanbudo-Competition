@@ -1,6 +1,6 @@
 import { DEFAULT_KATA_GROUP, getValidKataGroup } from "./constants/katas.js";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine.js";
-import { ageCompetitionRule, categoryCompetitionRule, categoryFromBirthYear } from "./categoryRules.js";
+import { ageCompetitionRule, categoryCompetitionRule, categoryFromBirthYear, competitorFfkCategory, ffkCategoryName, ffkCategoryRank } from "./categoryRules.js";
 
 export const DISCIPLINES = Object.entries(competitionRulesEngine.ruleset.disciplines).map(([id, discipline]) => ({
   id,
@@ -70,7 +70,7 @@ export function buildAutomaticCategories(inscriptions) {
     getRegistrationCategories(inscription).forEach((registrationCategory) => {
       const discipline = disciplineIdFromRegistrationCategory(registrationCategory);
       const age = inscription.age ?? calculateAge(inscription.dateNaissance);
-      const birthCategory = categoryFromBirthYear(inscription.dateNaissance, age);
+      const birthCategory = competitorFfkCategory({ ...inscription, age });
       const isKata = competitionRulesEngine.isKataDiscipline(discipline);
       const kataLevel = inscription.niveauKata || (categoryCompetitionRule(birthCategory)?.kataGroup || ageCompetitionRule(age)?.kataGroup || DEFAULT_KATA_GROUP);
       const juLevel = discipline === "ju_randori" ? (String(registrationCategory).match(/(?:ju[\s-]*randori)\s*([12])\b/i)?.[1] || "") : "";
@@ -517,7 +517,7 @@ export function compactFusionName(category, competitors = []) {
   const members = competitors.filter(c => ids.has(String(c.id)));
   if (!members.length) return category.nom;
   const unique = values => [...new Set(values.filter(Boolean))].join("/");
-  const ages = unique(members.map(c => c.ageGroup || (c.dateNaissance || c.age ? categoryFromBirthYear(c.dateNaissance, c.age) : "")));
+  const ages = unique(members.map(competitorFfkCategory).filter(c => c !== "Catégorie à vérifier").sort((a,b) => ffkCategoryRank(a)-ffkCategoryRank(b)));
   const sexes = unique(members.map(c => c.sexe === "M" ? "H" : c.sexe));
   const belts = unique(members.map(c => c.grade ? gradeBand(c.grade) : c.ceinture ? gradeBand(c.ceinture) : "").filter(v => v && !/inconnu|non renseign/i.test(v)));
   const names = unique(members.map(c => c.nom));
@@ -525,11 +525,11 @@ export function compactFusionName(category, competitors = []) {
   return ["Fusion", discipline, [ages, sexes].filter(Boolean).join(" "), belts, names].filter(Boolean).join(" · ");
 }
 export function compactCompetitionFusionNames(competition) {
-  const categories = (competition.categories || []).map(c => /^Fusion\s*·/i.test(c.nom || "") ? {...c, nom: compactFusionName(c, competition.competitors)} : c);
+  const categories = (competition.categories || []).map(c => ({...c, nom: /^Fusion\s*·/i.test(c.nom || "") ? compactFusionName(c, competition.competitors) : ffkCategoryName(c.nom, c.competitorIds, competition.competitors)}));
   const byId = new Map(categories.map(c => [String(c.id), c]));
   const pools = (competition.pools || []).map(p => {
     const c = byId.get(String(p.categoryId));
-    if (!c || !/^Fusion\s*·/i.test(c.nom || "")) return p;
+    if (!c || !/^Fusion\s*·/i.test(c.nom || "")) return {...p, nom: ffkCategoryName(p.nom, p.competitorIds, competition.competitors)};
     const suffix = (p.nom || "").match(/ · (Poule (?:\d+|unique)|Finales?)$/i)?.[0] || "";
     return {...p, nom: c.nom + suffix};
   });
