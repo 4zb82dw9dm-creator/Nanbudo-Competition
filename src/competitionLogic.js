@@ -64,11 +64,36 @@ export function getEligibleDisciplines(inscription) {
   return ["randori"];
 }
 
+// Team combat is a single round-robin event; individual-derived pools are obsolete.
+export function normalizeTeamCombatPool(competition) {
+  const teams = (competition.teamEntries || []).filter(t => t.kind === "ju_randori_equipe");
+  if (!teams.length) return competition;
+  const pools = competition.pools || [];
+  const obsolete = pools.filter(p => p.discipline === "ju_randori_equipe" && !p.podium && !p.rankingLocked?.length && (p.matches || []).every(m => m.statut === "À jouer" && m.akaScore == null && m.shiroScore == null && !m.winnerId));
+  const obsoleteIds = new Set(obsolete.map(p => String(p.id)));
+  const keptPools = pools.filter(p => !obsoleteIds.has(String(p.id)));
+  const oldCategories = (competition.categories || []).filter(c => c.discipline === "ju_randori_equipe" && !keptPools.some(p => String(p.categoryId) === String(c.id)));
+  const categoryIds = new Set(oldCategories.map(c => String(c.id)));
+  const bouts = competition.teamBouts || [];
+  const nextBouts = [...bouts];
+  const eligible = teams.filter(t => (t.memberIds || []).length >= 3);
+  const key = (a,b) => JSON.stringify([String(a),String(b)].sort());
+  const pairs = new Set(bouts.filter(b => b.kind === "ju_randori_equipe").map(b => key(b.akaId,b.shiroId)));
+  for (let i=0;i<eligible.length;i++) for (let j=i+1;j<eligible.length;j++) {
+    const a=eligible[i].id,b=eligible[j].id,pair=key(a,b);
+    if (!pairs.has(pair)) { pairs.add(pair); nextBouts.push({id:"team-round-robin-"+encodeURIComponent(pair),kind:"ju_randori_equipe",akaId:a,shiroId:b,rounds:[],scoreA:0,scoreB:0,status:"en_cours"}); }
+  }
+  if (!obsolete.length && !oldCategories.length && nextBouts.length===bouts.length) return competition;
+  return {...competition, pools:keptPools, categories:(competition.categories || []).filter(c=>!categoryIds.has(String(c.id))), teamBouts:nextBouts,
+    archivedTeamCombatPools:[...(competition.archivedTeamCombatPools || []),...obsolete],
+    archivedTeamCombatCategories:[...(competition.archivedTeamCombatCategories || []),...oldCategories]};
+}
 export function buildAutomaticCategories(inscriptions) {
   const groups = new Map();
   inscriptions.forEach((inscription) => {
     getRegistrationCategories(inscription).forEach((registrationCategory) => {
       const discipline = disciplineIdFromRegistrationCategory(registrationCategory);
+      if (discipline === "ju_randori_equipe") return;
       const age = inscription.age ?? calculateAge(inscription.dateNaissance);
       const birthCategory = competitorFfkCategory({ ...inscription, age });
       const isKata = competitionRulesEngine.isKataDiscipline(discipline);

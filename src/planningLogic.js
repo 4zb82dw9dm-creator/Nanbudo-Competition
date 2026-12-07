@@ -1,4 +1,4 @@
-import { disciplineLabel } from "./competitionLogic.js";
+import { disciplineLabel, normalizeTeamCombatPool } from "./competitionLogic.js";
 
 export const PLANNING_TATAMIS = [1, 2, 3];
 export const isKata = (discipline = "") => String(discipline).startsWith("kata");
@@ -42,6 +42,7 @@ function combatDisciplinePriority(discipline = "") {
 }
 
 export function buildPlanning(competition) {
+  competition = normalizeTeamCombatPool(competition);
   const groups = new Map();
   // Duplicate unplayed pools can survive synchronization under different IDs.
   // Count each identical category/participant set once, preferring recorded progress.
@@ -66,7 +67,7 @@ export function buildPlanning(competition) {
     requestedOrder: adjustments[categoryId]?.order == null ? null : Number(adjustments[categoryId].order),
     requestedStart: adjustments[categoryId]?.start == null ? null : Number(adjustments[categoryId].start) }); });
   for (const bout of competition.teamBouts || []) {
-    if (bout.kind === "kata_equipe" && !bout.kataPool) continue;
+    if (bout.kind === "ju_randori_equipe" || (bout.kind === "kata_equipe" && !bout.kataPool)) continue;
     const teamIds = bout.teamIds || bout.kataPool?.competitorIds;
     const teams = (competition.teamEntries || []).filter(t => teamIds ? teamIds.map(String).includes(String(t.id)) : t.id === bout.akaId || t.id === bout.shiroId);
     const categoryId = "team-planning-" + bout.id;
@@ -74,6 +75,14 @@ export function buildPlanning(competition) {
     const adjustment = { ...fallbackAdjustment, ...adjustments[categoryId] };
     const label = isKata(bout.kind) ? (bout.kataGroup || "Kata") + " par équipe" : "Ju-Randori par équipe";
     categories.push({categoryId, pools: [], sourceOrder: categories.length, name: label + " · " + teams.map(t=>t.name).join(" / "), discipline: bout.kind, teamBoutId: bout.id, teamNames: teams.map(t=>t.name), competitors: [...new Set(teams.flatMap(t=>t.memberIds || []))], duration: isKata(bout.kind) ? kataDuration(teams.length) : 10, tatami: Number(adjustment.tatami || 1), finals: [], requestedOrder: adjustment.order ?? null, requestedStart: adjustment.start ?? null});
+  }
+  const combatTeams = (competition.teamEntries || []).filter(t => t.kind === "ju_randori_equipe");
+  const combatBouts = (competition.teamBouts || []).filter(b => b.kind === "ju_randori_equipe");
+  if (combatTeams.length || combatBouts.length) {
+    const categoryId = "team-planning-ju-randori-pool";
+    const fallback = combatBouts.map(b=>adjustments["team-planning-"+b.id]).find(Boolean) || {};
+    const adjustment = {...fallback,...adjustments[categoryId]};
+    categories.push({categoryId,pools:[],sourceOrder:categories.length,name:"Ju-Randori par équipe · Poule unique",discipline:"ju_randori_equipe",teamBoutIds:combatBouts.map(b=>b.id),teamNames:combatTeams.map(t=>t.name),competitors:[...new Set(combatTeams.flatMap(t=>t.memberIds||[]))],duration:combatBouts.length*10,tatami:Number(adjustment.tatami||1),finals:[],requestedOrder:adjustment.order??null,requestedStart:adjustment.start??null});
   }
   // Registered Kata teams must remain visible even before their sequential event
   // is generated (including competitions containing legacy team confrontations).

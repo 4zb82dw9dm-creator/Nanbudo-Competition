@@ -8,7 +8,7 @@ import PlanningManager from "./PlanningManager";
 import TeamEventsManager from "./TeamEventsManager";
 import RefereeManager from "./RefereeManager";
 import StatisticsManager from "./StatisticsManager";
-import { compactCompetitionFusionNames, ageBand, buildAutomaticCategories, calculateAge, DISCIPLINES, gradeBand } from "./competitionLogic";
+import { normalizeTeamCombatPool, compactCompetitionFusionNames, ageBand, buildAutomaticCategories, calculateAge, DISCIPLINES, gradeBand } from "./competitionLogic";
 import { categoryFromBirthYear, registrationDisciplinesForCategory, competitorFfkCategory, FFK_CATEGORY_OPTIONS, ffkCategoryRank } from "./categoryRules";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 import { validateRegistrationForm } from "./registrationProcessing";
@@ -87,8 +87,9 @@ export function createEmptyParticipantRows(count = 15) {
 }
 
 function CompetitionDashboard({ competition: rawCompetition, onBack, onUpdateCompetition: persistCompetition }) {
-  const competition = useMemo(() => compactCompetitionFusionNames(rawCompetition), [rawCompetition]);
-  const onUpdateCompetition = next => persistCompetition(compactCompetitionFusionNames(next));
+  const competition = useMemo(() => compactCompetitionFusionNames(normalizeTeamCombatPool(rawCompetition)), [rawCompetition]);
+  const onUpdateCompetition = next => persistCompetition(compactCompetitionFusionNames(normalizeTeamCombatPool(next)));
+  useEffect(() => { const normalized = normalizeTeamCombatPool(rawCompetition); if (normalized !== rawCompetition) persistCompetition(compactCompetitionFusionNames(normalized)); }, [rawCompetition]);
   const [view, setView] = useState("dashboard");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(INITIAL_REGISTRATION_FORM);

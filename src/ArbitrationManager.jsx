@@ -432,7 +432,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
 
   if (showControl) return <div className="arbitration-manager"><button className="back-button" type="button" onClick={() => setShowControl(false)}>← Vue arbitrage</button><CompetitionControl competition={competition} onUpdateCompetition={onUpdateCompetition} onOpenMatch={(poolId, matchId) => { setShowControl(false); setSelected({ poolId, matchId }); }} /></div>;
 
-  const teamEntries=buildPlanning(competition).entries.filter(e=>e.teamBoutId);
+  const teamEntries=buildPlanning(competition).entries.flatMap(e=>e.teamBoutIds ? e.teamBoutIds.map((id,i)=>{const b=(competition.teamBouts||[]).find(x=>x.id===id);const teams=competition.teamEntries||[];return {...e,teamBoutId:id,start:e.start+i*10,name:"Ju-Randori par équipe · "+[b?.akaId,b?.shiroId].map(t=>teams.find(x=>x.id===t)?.name||"Équipe").join(" / ")};}) : e.teamBoutId ? [e] : []);
   if(teamBoutId) return <div className="arbitration-manager"><button className="back-button" onClick={()=>setTeamBoutId(null)}>← Retour aux matchs</button><TeamEventsManager key={teamBoutId} initialBoutId={teamBoutId} competition={competition} onUpdateCompetition={onUpdateCompetition}/></div>;
   if (resumePool && resumedMatches.length) {
     const pool = resumedMatches[0].pool;
