@@ -65,14 +65,27 @@ export function getEligibleDisciplines(inscription) {
 }
 
 // Team combat is a single round-robin event; individual-derived pools are obsolete.
+const TEAM_COMBAT_CATEGORY_ID = "team-category-ju-randori";
+function isTeamCombatRegistration(c) {
+  return c.typeInscription !== "Arbitre" && (c.juRandoriEquipe === true || getRegistrationCategories(c).some(r => disciplineIdFromRegistrationCategory(r) === "ju_randori_equipe"));
+}
+function teamCombatCategory(people, teams = []) {
+  const members = new Set(teams.flatMap(t => t.memberIds || []).map(String));
+  const ids = people.filter(c => isTeamCombatRegistration(c) || members.has(String(c.id))).map(c=>c.id);
+  const known = new Set(ids.map(String));
+  for (const id of teams.flatMap(t => t.memberIds || [])) if (!known.has(String(id))) { ids.push(id); known.add(String(id)); }
+  if (!ids.length) return null;
+  return {id:TEAM_COMBAT_CATEGORY_ID,nom:"Ju-Randori par équipe",discipline:"ju_randori_equipe",registrationCategory:"Ju-Randori équipe",competitorIds:ids,sexe:"Mixte",manual:true,manualMixed:true,statut:"Prête",teamCompetition:true};
+}
 export function normalizeTeamCombatPool(competition) {
   const teams = (competition.teamEntries || []).filter(t => t.kind === "ju_randori_equipe");
-  if (!teams.length) return competition;
+  const group = teamCombatCategory(competition.competitors || [], teams);
+  if (!group && !teams.length) return competition;
   const pools = competition.pools || [];
   const obsolete = pools.filter(p => p.discipline === "ju_randori_equipe" && !p.podium && !p.rankingLocked?.length && (p.matches || []).every(m => m.statut === "À jouer" && m.akaScore == null && m.shiroScore == null && !m.winnerId));
   const obsoleteIds = new Set(obsolete.map(p => String(p.id)));
   const keptPools = pools.filter(p => !obsoleteIds.has(String(p.id)));
-  const oldCategories = (competition.categories || []).filter(c => c.discipline === "ju_randori_equipe" && !keptPools.some(p => String(p.categoryId) === String(c.id)));
+  const oldCategories = (competition.categories || []).filter(c => c.discipline === "ju_randori_equipe" && c.id !== TEAM_COMBAT_CATEGORY_ID && !keptPools.some(p => String(p.categoryId) === String(c.id)));
   const categoryIds = new Set(oldCategories.map(c => String(c.id)));
   const bouts = competition.teamBouts || [];
   const nextBouts = [...bouts];
@@ -83,8 +96,10 @@ export function normalizeTeamCombatPool(competition) {
     const a=eligible[i].id,b=eligible[j].id,pair=key(a,b);
     if (!pairs.has(pair)) { pairs.add(pair); nextBouts.push({id:"team-round-robin-"+encodeURIComponent(pair),kind:"ju_randori_equipe",akaId:a,shiroId:b,rounds:[],scoreA:0,scoreB:0,status:"en_cours"}); }
   }
-  if (!obsolete.length && !oldCategories.length && nextBouts.length===bouts.length) return competition;
-  return {...competition, pools:keptPools, categories:(competition.categories || []).filter(c=>!categoryIds.has(String(c.id))), teamBouts:nextBouts,
+  const current = (competition.categories || []).find(c=>c.id===TEAM_COMBAT_CATEGORY_ID);
+  const same = JSON.stringify(current?.competitorIds || [])===JSON.stringify(group?.competitorIds || []);
+  if (!obsolete.length && !oldCategories.length && nextBouts.length===bouts.length && same) return competition;
+  return {...competition, pools:keptPools, categories:[...(competition.categories || []).filter(c=>!categoryIds.has(String(c.id)) && c.id!==TEAM_COMBAT_CATEGORY_ID),...(group?[group]:[])], teamBouts:nextBouts,
     archivedTeamCombatPools:[...(competition.archivedTeamCombatPools || []),...obsolete],
     archivedTeamCombatCategories:[...(competition.archivedTeamCombatCategories || []),...oldCategories]};
 }
@@ -117,7 +132,8 @@ export function buildAutomaticCategories(inscriptions) {
       groups.get(key).competitorIds.push(inscription.id);
     });
   });
-  return Array.from(groups.values()).map((category, index) => ({ ...category, id: `${Date.now()}-${index}`, statut: category.competitorIds.length >= competitionRulesEngine.ruleset.categories.minimumCompetitors ? "Prête" : "À fusionner" }));
+  const teamCategory = teamCombatCategory(inscriptions);
+  return [...Array.from(groups.values()).map((category, index) => ({ ...category, id: `${Date.now()}-${index}`, statut: category.competitorIds.length >= competitionRulesEngine.ruleset.categories.minimumCompetitors ? "Prête" : "À fusionner" })), ...(teamCategory ? [teamCategory] : [])];
 }
 
 export function shuffle(items) {
@@ -186,6 +202,7 @@ export function setPoolTatami(pool, tatami) {
 }
 
 export function buildPoolsForCategory(category, options = {}) {
+  if (category.teamCompetition || category.discipline === "ju_randori_equipe") return [];
   const { tatamiCount = 1, startIndex = 0, competitors = [] } = options;
   const normalizedTatamiCount = Math.max(1, Number(tatamiCount) || 1);
   const isCombat = ["randori", "ju_randori"].includes(category.discipline);

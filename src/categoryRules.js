@@ -167,7 +167,7 @@ export function splitCategoryBySex(category, competitors = []) {
 }
 
 export function prepareCategoriesForPools(categories = [], competitors = []) {
-  return categories.flatMap((category) => splitCategoryBySex(normalizeCategoryForAge(category, competitors), competitors));
+  return categories.flatMap((category) => category.teamCompetition ? [category] : splitCategoryBySex(normalizeCategoryForAge(category, competitors), competitors));
 }
 
 // Derive the FFK label from the birth date, retaining an explicitly selected

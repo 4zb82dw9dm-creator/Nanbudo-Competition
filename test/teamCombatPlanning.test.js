@@ -19,3 +19,5 @@ test("team Ju-Randori uses a single round-robin pool while keeping individual ev
   assert.equal(entries[0].tatami,2);
   assert.equal(entries[0].duration,30);
 });
+
+test("all registered Ju-Randori team competitors appear in one category, including unassigned entrants",()=>{const input={competitors:[{id:1,categoriesInscription:["Ju-Randori équipe"],sexe:"Homme"},{id:2,categoriesInscription:["Ju-Randori équipe"],sexe:"Femme"},{id:3,categoriesInscription:["Randori"]}],categories:[],pools:[]};const n=normalizeTeamCombatPool(input);assert.equal(n.categories.length,1);assert.deepEqual(n.categories[0].competitorIds,[1,2]);assert.equal(n.categories[0].nom,"Ju-Randori par équipe");assert.equal(normalizeTeamCombatPool(n),n);});
