@@ -43,8 +43,17 @@ function combatDisciplinePriority(discipline = "") {
 
 export function buildPlanning(competition) {
   const groups = new Map();
+  // Duplicate unplayed pools can survive synchronization under different IDs.
+  // Count each identical category/participant set once, preferring recorded progress.
+  const uniquePools = new Map();
+  for (const pool of competition.pools || []) {
+    const key = pool.isManualFinal || pool.isFinalsPool ? String(pool.id) : JSON.stringify([String(pool.categoryId || pool.id), pool.discipline, [...new Set((pool.competitorIds || []).map(String))].sort()]);
+    const current = uniquePools.get(key);
+    const progress = p => (p?.matches || []).filter(m => m.statut === "Terminé").length;
+    if (!current || progress(pool) > progress(current) || (progress(pool) === progress(current) && /Poule unique$/.test(pool.nom || ""))) uniquePools.set(key, pool);
+  }
   const teamCombatBouts = (competition.teamBouts || []).some(bout => bout.kind === "ju_randori_equipe");
-  (competition.pools || []).filter((pool) => !pool.isManualFinal && !(teamCombatBouts && pool.discipline === "ju_randori_equipe" && !(pool.matches || []).some(match => match.statut === "Terminé"))).forEach((pool) => { const key = String(pool.categoryId || pool.id); groups.set(key, [...(groups.get(key) || []), pool]); });
+  [...uniquePools.values()].filter((pool) => !pool.isManualFinal && !(teamCombatBouts && pool.discipline === "ju_randori_equipe" && !(pool.matches || []).some(match => match.statut === "Terminé"))).forEach((pool) => { const key = String(pool.categoryId || pool.id); groups.set(key, [...(groups.get(key) || []), pool]); });
   const adjustments = competition.planningAdjustments || {};
   const categories = [...groups].map(([categoryId, allPools], sourceOrder) => { const pools = allPools.filter((pool) => !pool.isFinalsPool); const finalsPool = allPools.find((pool) => pool.isFinalsPool); return ({ categoryId, pools, sourceOrder,
     name: pools[0].nom?.replace(/ · Poule \d+$/, "") || "Catégorie", discipline: pools[0].discipline,
