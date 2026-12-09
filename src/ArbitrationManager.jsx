@@ -68,8 +68,8 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
   // Older saved competitions can contain only one Kata passage per competitor.
   // Upgrade those pools on opening arbitration; never discard completed first-round notes.
   useEffect(() => {
-    const repairedPools = pools.map((pool) => normalizeKataTieBreakRounds(restoreMissingKataSecondRound(pool)));
-    if (repairedPools.some((pool, index) => pool !== pools[index])) {
+    const repairedPools = synchronizeTwoPoolFinals(pools.map((pool) => normalizeKataTieBreakRounds(restoreMissingKataSecondRound(pool))));
+    if (repairedPools.length !== pools.length || repairedPools.some((pool, index) => pool !== pools[index])) {
       onUpdateCompetition({ ...competition, pools: repairedPools });
     }
   }, [competition, onUpdateCompetition]);
@@ -368,7 +368,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     const competitor = getCompetitor(match.competitorId || match.akaId);
     const winner = match.winnerId ? getCompetitor(match.winnerId) : null;
     const isCurrent = match.id === currentMatchId;
-    return <article className={`competition arbitration-match-card ${match.statut === "Terminé" ? "competition-terminee" : ""} ${isCurrent ? "competition-current" : ""}`} key={`${pool.id}-${match.id}`}><div className="match-card-main"><p className="surtitle">{match.isKataTieBreak ? `DÉPARTAGE KATA · ${match.kataTieBreakMode}` : `${disciplineLabel(match.discipline)}${isKata && Number(match.kataRound) === 2 ? " · 2e PASSAGE" : ""}`} · {category?.nom}</p><h3>#{match.ordre} Tatami {match.tatami} {match.horaire && `· ${match.horaire}`}</h3>{isKata ? <p>Passage : {competitor?.nom} {competitor?.prenom} · {competitor?.club || "Club non renseigné"}{kataScore(match) != null ? ` · Total ${kataScore(match).toFixed(1)}` : ""}{match.isKataTieBreak ? ` · Tour de départage ${match.kataTieBreakRound}` : ""}</p> : <p>AKA {getCompetitor(match.akaId)?.nom} {getCompetitor(match.akaId)?.prenom} vs SHIRO {getCompetitor(match.shiroId)?.nom} {getCompetitor(match.shiroId)?.prenom}</p>}{winner && !isKata && <p>Vainqueur : {winner.nom} {winner.prenom}</p>}{isCurrent && <span className="current-match-badge">{isKata ? "Kata en cours" : "Combat en cours"}</span>}</div><div className="arbitration-card-actions"><button className="manage-button" onClick={() => setSelected({ poolId: pool.id, matchId: match.id })}>{match.statut === "Terminé" ? "Modifier" : "Arbitrer"}</button>{!isKata && <button className="manage-button" onClick={() => setHistoryMatch({ poolId: pool.id, matchId: match.id })}>Historique</button>}</div></article>;
+    return <article className={`competition arbitration-match-card ${match.statut === "Terminé" ? "competition-terminee" : ""} ${isCurrent ? "competition-current" : ""}`} key={`${pool.id}-${match.id}`}><div className="match-card-main"><p className="surtitle">{match.finalType && isKata ? (match.finalType === "gold" ? "FINALE KATA" : "PETITE FINALE KATA") : match.isKataTieBreak ? `DÉPARTAGE KATA · ${match.kataTieBreakMode}` : `${disciplineLabel(match.discipline)}${isKata && Number(match.kataRound) === 2 ? " · 2e PASSAGE" : ""}`} · {category?.nom}</p><h3>#{match.ordre} Tatami {match.tatami} {match.horaire && `· ${match.horaire}`}</h3>{isKata ? <p>Passage : {competitor?.nom} {competitor?.prenom} · {competitor?.club || "Club non renseigné"}{kataScore(match) != null ? ` · Total ${kataScore(match).toFixed(1)}` : ""}{match.isKataTieBreak ? ` · Tour de départage ${match.kataTieBreakRound}` : ""}</p> : <p>AKA {getCompetitor(match.akaId)?.nom} {getCompetitor(match.akaId)?.prenom} vs SHIRO {getCompetitor(match.shiroId)?.nom} {getCompetitor(match.shiroId)?.prenom}</p>}{winner && !isKata && <p>Vainqueur : {winner.nom} {winner.prenom}</p>}{isCurrent && <span className="current-match-badge">{isKata ? "Kata en cours" : "Combat en cours"}</span>}</div><div className="arbitration-card-actions"><button className="manage-button" onClick={() => setSelected({ poolId: pool.id, matchId: match.id })}>{match.statut === "Terminé" ? "Modifier" : "Arbitrer"}</button>{!isKata && <button className="manage-button" onClick={() => setHistoryMatch({ poolId: pool.id, matchId: match.id })}>Historique</button>}</div></article>;
   }
 
   if (kataFlagTie) {
@@ -393,9 +393,9 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
       const pool = pools.find((item) => item.id === kataFlagTie.poolId);
       const all = [...(kataFlagTie.settled || []), ...counts];
       const ordered = all.sort((a, b) => b.count - a.count).map((item) => item.id);
-      const updated = { ...pool, kataFlagOrder: ordered };
+      const updated = { ...pool, kataFlagOrder: [...(pool.kataFlagOrder || []).filter(id => !ordered.includes(id)), ...ordered] };
       const result = calculatePoolPodium(updated);
-      onUpdateCompetition({ ...competition, pools: pools.map((item) => item.id === pool.id ? result.pool : item) });
+      onUpdateCompetition({ ...competition, pools: synchronizeTwoPoolFinals(pools.map((item) => item.id === pool.id ? result.pool : item)) });
       setKataFlagTie(null);
     }
     return <section className="arbitration-manager match-manager"><h2>Départage Kata · décision aux drapeaux</h2><p>Vote {kataFlagTie.voteNumber || 1} : chaque juge choisit un drapeau. En cas d'égalité, un nouveau vote oppose uniquement les compétiteurs encore ex æquo, sans nouveau Kata.</p>
