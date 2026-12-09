@@ -210,7 +210,7 @@ export function buildPoolsForCategory(category, options = {}) {
     const vb = Number.isFinite(wb) && wb > 0 ? wb : Number.POSITIVE_INFINITY;
     return va - vb;
   }) : shuffle(category.competitorIds);
-  const poolCount = Math.max(1, Math.ceil(shuffled.length / (isCombat ? 5 : 4)));
+  const poolCount = category.discipline === "kata_individuel" ? (shuffled.length > 6 ? 2 : 1) : Math.max(1, Math.ceil(shuffled.length / (isCombat ? 5 : 4)));
   const buckets = Array.from({ length: poolCount }, () => []);
   if (isCombat) {
     const base = Math.floor(shuffled.length / poolCount);
@@ -223,7 +223,7 @@ export function buildPoolsForCategory(category, options = {}) {
     });
   } else shuffled.forEach((id, index) => buckets[index % poolCount].push(id));
   return buckets.filter((ids) => ids.length > 0).map((ids, index) => {
-    const tatami = ((startIndex + index) % normalizedTatamiCount) + 1;
+    const tatami = ((startIndex + (category.discipline === "kata_individuel" ? 0 : index)) % normalizedTatamiCount) + 1;
     return {
       id: `${Date.now()}-${category.id}-${index}`,
       categoryId: category.id,
@@ -414,7 +414,7 @@ export function podiumFromPool(pool) {
 
 // Repair legacy Kata pools created with only one round, without losing first-round scores.
 export function restoreMissingKataSecondRound(pool) {
-  if (!competitionRulesEngine.isKataDiscipline(pool.discipline)) return pool;
+  if (pool.isFinalsPool || !competitionRulesEngine.isKataDiscipline(pool.discipline)) return pool;
   const original = pool.matches || [];
   const regular = original.filter((match) => !match.isKataTieBreak);
   const ids = pool.competitorIds || [];
@@ -471,6 +471,7 @@ export function normalizeKataTieBreakRounds(pool) {
 
 export function isPoolComplete(pool) {
   if (!(pool.matches || []).length || !pool.matches.every((match) => match.statut === "Terminé")) return false;
+  if (pool.isFinalsPool && competitionRulesEngine.isKataDiscipline(pool.discipline)) return ["gold", "bronze"].every(type => pool.matches.filter(m => !m.isKataTieBreak && m.finalType === type).length === 2);
   if (competitionRulesEngine.isKataDiscipline(pool.discipline)) {
     return (pool.competitorIds || []).every((id) => {
       const rounds = pool.matches.filter((match) => !match.isKataTieBreak && (match.competitorId === id || match.akaId === id));
@@ -483,6 +484,7 @@ export function isPoolComplete(pool) {
 
 // Unique entry point used by the manual fallback button and automatic closing.
 export function calculatePoolPodium(pool) {
+  if (pool.isFinalsPool && competitionRulesEngine.isKataDiscipline(pool.discipline)) return calculateFinalsPodium(pool);
   if (!isPoolComplete(pool)) return { pool, tieGroups: [] };
   const tieGroups = unresolvedPoolTieGroups(pool);
   if (tieGroups.length) return { pool: { ...pool, rankingLocked: [], podium: null, statut: "En attente de départage" }, tieGroups };
@@ -492,14 +494,25 @@ export function calculatePoolPodium(pool) {
   };
 }
 
-/** Create one final and one bronze match once both qualifying pools are ranked. */
+/** Qualification is shared by planning, results and arbitration. */
+export function hasTwoPoolFinals(pools = []) {
+  const q = pools.filter(p => !p.isFinalsPool && !p.isManualFinal);
+  if (q.length !== 2 || !q.every(p => new Set(p.competitorIds || []).size >= 3)) return false;
+  const ids = q.flatMap(p => (p.competitorIds || []).map(String));
+  const size = new Set(ids).size;
+  if (size !== ids.length) return false;
+  return q[0].discipline === "kata_individuel" ? size > 6 : !competitionRulesEngine.isKataDiscipline(q[0].discipline) && size >= 6;
+}
+
+/** Create finals once both qualifying pools are ranked. */
 export function synchronizeTwoPoolFinals(pools) {
   const result = [...pools];
-  const categories = new Set(result.filter((pool) => !pool.isFinalsPool && !pool.isManualFinal && !competitionRulesEngine.isKataDiscipline(pool.discipline)).map((pool) => String(pool.categoryId)));
+  const categories = new Set(result.filter((pool) => !pool.isFinalsPool && !pool.isManualFinal && (pool.discipline === "kata_individuel" || !competitionRulesEngine.isKataDiscipline(pool.discipline))).map((pool) => String(pool.categoryId)));
   for (const categoryId of categories) {
     const qualifiers = result.filter((pool) => !pool.isFinalsPool && !pool.isManualFinal && String(pool.categoryId) === categoryId);
     const finalsIndex = result.findIndex((pool) => pool.isFinalsPool && !pool.isManualFinal && String(pool.categoryId) === categoryId);
-    const eligible = qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6;
+    const eligible = hasTwoPoolFinals(qualifiers);
+    if (finalsIndex >= 0 && result[finalsIndex].matches?.some(m => m.statut === "Terminé")) continue;
     if (!eligible) {
       if (finalsIndex >= 0) result.splice(finalsIndex, 1);
       continue;
@@ -515,6 +528,22 @@ export function synchronizeTwoPoolFinals(pools) {
       { finalType: "gold", akaId: a.podium.firstId, shiroId: b.podium.firstId, ordre: 2 },
     ];
     const existing = finalsIndex >= 0 ? result[finalsIndex] : null;
+    if (a.discipline === "kata_individuel") {
+      const tatami = a.tatami || b.tatami || 1;
+      const matches = specs.flatMap(spec => [spec.akaId, spec.shiroId].map((id, i) => ({
+        id: `final-${categoryId}-${spec.finalType}-${id}`, categoryId: a.categoryId,
+        discipline: a.discipline, competitorId: id, akaId: id, shiroId: null,
+        finalType: spec.finalType, kataRound: 1, kataGroup: a.matches?.[0]?.kataGroup || DEFAULT_KATA_GROUP,
+        kataName: "", kataScores: [], finalScore: null, akaScore: null, shiroScore: null,
+        winnerId: null, tatami, ordre: (spec.ordre - 1) * 2 + i + 1, horaire: "", statut: "À jouer"
+      })));
+      if (existing && matches.every(m => existing.matches?.some(x => x.id === m.id))) continue;
+      const finalsPool = { id: `finals-${categoryId}`, categoryId: a.categoryId, discipline: a.discipline,
+        nom: "Finale et petite finale", isFinalsPool: true, closingMode: "finals", tatami,
+        competitorIds: matches.map(m => m.competitorId), matches, statut: "En cours", rankingLocked: [], podium: null };
+      if (finalsIndex >= 0) result[finalsIndex] = finalsPool; else result.push(finalsPool);
+      continue;
+    }
     const unchanged = existing && specs.every((spec) => {
       const match = existing.matches?.find((item) => item.finalType === spec.finalType);
       return match && match.akaId === spec.akaId && match.shiroId === spec.shiroId;
@@ -539,6 +568,25 @@ export function synchronizeTwoPoolFinals(pools) {
 }
 
 export function calculateFinalsPodium(pool) {
+  if (competitionRulesEngine.isKataDiscipline(pool.discipline)) {
+    if (!isPoolComplete(pool)) return { pool: { ...pool, podium: null, statut: "En cours" }, tieGroups: [] };
+    const tieGroups = [];
+    const pair = type => {
+      const ids = pool.matches.filter(m => !m.isKataTieBreak && m.finalType === type).map(m => m.competitorId);
+      const scores = ids.map(id => ({ id, vector: kataScoreVector(pool, id) })).sort((a,b) => compareScoreVectors(a.vector,b.vector));
+      if (sameScoreVector(scores[0].vector, scores[1].vector)) {
+        const flags = pool.kataFlagOrder || [];
+        if (ids.every(id => flags.includes(id))) scores.sort((a,b) => flags.indexOf(a.id)-flags.indexOf(b.id));
+        else tieGroups.push(ids);
+      }
+      return scores.map(x => x.id);
+    };
+    const gold = pair("gold"), bronze = pair("bronze");
+    if (tieGroups.length) return { pool: { ...pool, podium: null, rankingLocked: [], statut: "En attente de départage" }, tieGroups };
+    const order = [...gold, ...bronze];
+    const ranking = calculateRanking(pool);
+    return { pool: { ...pool, statut: "Terminée", rankingLocked: order.map(id => ranking.find(r => r.competitorId === id)), podium: { firstId: gold[0], secondId: gold[1], thirdId: bronze[0] } }, tieGroups: [] };
+  }
   const gold = pool.matches.find((match) => match.finalType === "gold");
   const bronze = pool.matches.find((match) => match.finalType === "bronze");
   if (!gold || !bronze || gold.statut !== "Terminé" || bronze.statut !== "Terminé" || !gold.winnerId || !bronze.winnerId) {
