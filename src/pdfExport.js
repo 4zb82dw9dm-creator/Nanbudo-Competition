@@ -201,46 +201,69 @@ export async function downloadPdfWithDejaVu({
 export async function createPlanningPdfFile({title, subtitle, phases, filename}) {
   const pdf = await createPdf("landscape");
   const w=pdf.internal.pageSize.getWidth(), h=pdf.internal.pageSize.getHeight();
-  const margin=24, gap=8;
+  const margin=24, gap=10, bottom=h-46;
+  const navy=[15,29,53], blue=[53,89,138], pale=[220,231,247], border=[174,190,211];
+  const font=(size,bold=false)=>{pdf.setFont("DejaVuSans",bold?"bold":"normal");pdf.setFontSize(size);pdf.setTextColor(...navy);};
+  const wrap=(value,width,size,bold=false)=>{font(size,bold);return pdf.splitTextToSize(String(value||""),width);};
   let y;
   function header(label) {
-    pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(16); pdf.setTextColor(25);
-    pdf.text(pdf.splitTextToSize(title,w-2*margin),margin,28);
-    pdf.setFont("DejaVuSans","normal"); pdf.setFontSize(9);
-    const titleLines=pdf.splitTextToSize(title,w-2*margin).length;
-    y=32+titleLines*18;
-    const sub=pdf.splitTextToSize(subtitle,w-2*margin); pdf.text(sub,margin,y); y+=sub.length*12+8;
-    pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(12);
-    pdf.text(label,margin,y); y+=12;
+    const titles=wrap(title,w-2*margin,16,true);
+    pdf.text(titles,margin,28);y=28+titles.length*19;
+    const sub=wrap(subtitle,w-2*margin,9);pdf.text(sub,margin,y);y+=sub.length*12+7;
+    font(12,true);pdf.text(label,margin,y);y+=10;
   }
   phases.forEach((phase,index)=>{
-    if(index) pdf.addPage();
+    if(index)pdf.addPage();
     header(phase.title);
-    const cols=phase.columns, cw=(w-2*margin-gap*(cols.length-1))/cols.length;
-    pdf.setFontSize(9);
-    const queues=cols.map(col=>col.cards.flatMap(card=>{
-      pdf.setFont("DejaVuSans","bold");
-      const heading=pdf.splitTextToSize(card.heading,cw-12).map(t=>({t,b:true}));
-      pdf.setFont("DejaVuSans","normal");
-      return [...heading,...card.lines.flatMap(line=>pdf.splitTextToSize(line,cw-12).map(t=>({t,b:false}))),{t:"",b:false}];
+    const cols=phase.columns,cw=(w-2*margin-gap*(cols.length-1))/cols.length;
+    const queues=cols.map(col=>col.cards.map(card=>{
+      const split=card.heading.indexOf(" · ");
+      const time=split<0?card.heading:card.heading.slice(0,split);
+      const category=split<0?"":card.heading.slice(split+3);
+      const detail=String(card.lines[0]||"");
+      const duration=detail.match(/ · (\d+ min)$/);
+      const discipline=duration?detail.slice(0,-duration[0].length):detail;
+      return {time,duration:duration?.[1]||"",category,discipline,rows:card.lines.slice(1).flatMap(line=>wrap(line,cw-28,8.5)),continued:false};
     }));
     do {
       cols.forEach((col,i)=>{
         const x=margin+i*(cw+gap);
-        pdf.setFillColor(35,58,80); pdf.rect(x,y,cw,19,"F");
-        pdf.setTextColor(255); pdf.setFont("DejaVuSans","bold"); pdf.setFontSize(10); pdf.text(col.title,x+6,y+13);
-        let cy=y+32;
-        while(queues[i].length && cy<h-52){
-          const {t,b}=queues[i].shift();
-          if(b){pdf.setFillColor(225,235,245);pdf.rect(x,cy-10,cw,13,"F");}
-          pdf.setTextColor(25);pdf.setFont("DejaVuSans",b?"bold":"normal");pdf.setFontSize(9);pdf.text(t,x+6,cy);cy+=13;
+        pdf.setFillColor(...blue);pdf.rect(x,y,cw,27,"F");
+        font(12,true);pdf.setTextColor(255);pdf.text(col.title,x+cw/2,y+18,{align:"center"});
+        let cy=y+35;
+        const q=queues[i];
+        while(q.length){
+          const c=q[0], bx=x+3,bw=cw-6;
+          const category=wrap(c.category+(c.continued?" (suite)":""),bw-16,10.5,true);
+          const discipline=wrap(c.discipline,bw-16,9);
+          const headH=27+category.length*13+discipline.length*12+17;
+          const room=Math.floor((bottom-cy-headH-8)/12);
+          if(room<0 || (c.rows.length && room<1))break;
+          const rows=c.rows.splice(0,room);
+          const bh=headH+rows.length*12+8;
+          pdf.setFillColor(255,255,255);pdf.setDrawColor(...border);pdf.setLineWidth(0.7);
+          pdf.rect(bx,cy,bw,bh,"FD");
+          pdf.setFillColor(...pale);pdf.rect(bx+0.4,cy+0.4,bw-0.8,26,"F");
+          font(11,true);pdf.text(c.time,bx+8,cy+17);
+          font(9);pdf.text(c.duration,bx+bw-8,cy+17,{align:"right"});
+          let ty=cy+41;
+          font(10.5,true);pdf.text(category,bx+8,ty,{lineHeightFactor:13/10.5});ty+=category.length*13+3;
+          font(9);pdf.text(discipline,bx+8,ty,{lineHeightFactor:12/9});ty+=discipline.length*12+3;
+          if(rows.length){
+            pdf.setDrawColor(...border);pdf.line(bx+8,ty-5,bx+bw-8,ty-5);
+            font(8.5);
+            rows.forEach(row=>{pdf.text(row,bx+8,ty+5);ty+=12;});
+          }
+          cy+=bh+8;
+          if(c.rows.length){c.continued=true;break;}
+          q.shift();
         }
       });
       if(queues.some(q=>q.length)){pdf.addPage();header(phase.title+" · suite");}
       else break;
     } while(true);
-    pdf.setFont("DejaVuSans","bold");pdf.setFontSize(10);pdf.setTextColor(25);
-    pdf.text(phase.footer,margin,h-24);
+    font(10,true);pdf.setFillColor(...pale);pdf.rect(margin,h-35,w-2*margin,22,"F");
+    pdf.text(phase.footer,margin+8,h-21);
   });
   return new File([pdf.output("blob")],filename,{type:"application/pdf"});
 }
