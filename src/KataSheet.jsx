@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KATA_PLACEHOLDER, getKatasForCategory } from "./constants/katas";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 import { DraftRecoveryNotice, useArbitrationDraft } from "./arbitrationDrafts";
@@ -25,10 +25,13 @@ function KataSheet({ match, onSave }) {
     const firstEmpty = restoredNotes.findIndex((note) => note === "");
     setActiveJudge(firstEmpty >= 0 ? firstEmpty : 0);
   });
+  const initializedMatchRef = useRef("");
 
   useEffect(() => {
+    if (initializedMatchRef.current === match.id) return;
+    initializedMatchRef.current = match.id;
     if (kataName && !kataOptions.includes(kataName)) setKataName("");
-  }, [kataName, kataOptions]);
+  }, [match.id, kataName, kataOptions]);
 
   function selectScore(note) {
     if (!draft.editingEnabled) return;
