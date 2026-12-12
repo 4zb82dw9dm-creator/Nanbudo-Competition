@@ -111,5 +111,53 @@ export function DirectFlagAssaults({ rows, onFlag, disabled=false, hasMai=false,
 function DecisionButtons({ value, options=DECISIONS, onChange, disabled=false }) { return <div className="decision-buttons">{options.map((option)=>{const selected=value===option;return <button key={option} type="button" disabled={disabled} aria-pressed={selected} className={`vote-button ${selected?`selected ${option.toLowerCase()}`:""}`} onClick={()=>onChange(selected?"":option)}>{option}</button>})}</div>; }
 function AssaultCards({ title, rows, onVote, disabled=false }) { return <div className="assaults-section"><h3>{title}</h3>{rows.map((row,rowIndex)=><article className="assault-card" key={row.label}><div className="assault-card-header"><span className="assault-label">{row.label}</span><strong className={`result-pill ${voteResult(row.votes).toLowerCase()}`}>{voteResult(row.votes)||"En attente"}</strong></div><div className="judge-vote-grid">{FUKUSHIN.map((judge,judgeIndex)=><div className="judge-vote-card" key={`${row.label}-${judge}`}><strong>{judge}</strong><DecisionButtons value={row.votes[judgeIndex]} disabled={disabled} onChange={(value)=>onVote(rowIndex,judgeIndex,value)} /></div>)}</div></article>)}</div>; }
 
-export function PoolTieBreakManager({ competitorIds, getCompetitor, onComplete }) { const pairs=useMemo(()=>competitorIds.flatMap((akaId,index)=>competitorIds.slice(index+1).map((shiroId)=>({akaId,shiroId}))),[competitorIds]); const [pairIndex,setPairIndex]=useState(0); const [stageIndex,setStageIndex]=useState(0); const [votes,setVotes]=useState(["","",""]); const [flags,setFlags]=useState(["","",""]); const [pairResults,setPairResults]=useState([]); const [decisions,setDecisions]=useState([]); const pair=pairs[pairIndex]; const stage=TIE_BREAK_ASSAULTS[stageIndex]; function finishPair(side){const next=[...decisions,{...pair,winnerId:side==="aka"?pair.akaId:pair.shiroId}];if(pairIndex+1<pairs.length){setDecisions(next);setPairIndex(pairIndex+1);setStageIndex(0);setVotes(["","",""]);setFlags(["","",""]);setPairResults([]);return;}const wins=new Map(competitorIds.map((id)=>[id,0]));next.forEach(({winnerId})=>wins.set(winnerId,wins.get(winnerId)+1));const direct=new Map(next.map(({akaId,shiroId,winnerId})=>[[akaId,shiroId].sort().join("|"),winnerId]));onComplete([...competitorIds].sort((a,b)=>wins.get(b)-wins.get(a)||(direct.get([a,b].sort().join("|"))===a?-1:1)));} function validateStage(){const result=voteResult(votes);if(!result)return;const next=[...pairResults,result];if(stageIndex+1<TIE_BREAK_ASSAULTS.length){setPairResults(next);setStageIndex(stageIndex+1);setVotes(["","",""]);return;}const aw=next.filter((x)=>x==="AKA").length,sw=next.filter((x)=>x==="SHIRO").length;if(aw>sw)return finishPair("aka");if(sw>aw)return finishPair("shiro");setPairResults([]);setStageIndex(0);setVotes(["","",""]);} if(!pair)return null; const aka=getCompetitor(pair.akaId),shiro=getCompetitor(pair.shiroId),flagResult=voteResult(flags,false); return <section className="match-manager randori-sheet pool-tie-break"><div className="manager-header"><div><p className="surtitle">DÉPARTAGE DE LA POULE</p><h2>{competitorIds.map((id)=>{const c=getCompetitor(id);return `${c?.nom||""} ${c?.prenom||""}`.trim()}).join(" · ")}</h2></div></div><div className="match-meta"><p><strong>AKA</strong>{aka?.nom} {aka?.prenom}</p><p><strong>SHIRO</strong>{shiro?.nom} {shiro?.prenom}</p><p><strong>Progression</strong>Comparaison {pairIndex+1} / {pairs.length}</p></div>{stageIndex<TIE_BREAK_ASSAULTS.length?<><AssaultCards title={`Départage · ${stage}`} rows={[{label:stage,votes}]} onVote={(_,judgeIndex,value)=>setVotes((current)=>current.map((vote,index)=>index===judgeIndex?value:vote))}/><button className="primary" disabled={!votes.every(Boolean)} onClick={validateStage}>Valider {stage}</button></>:<div className="final-flags"><h3>Égalité après les 3 attaques · décision aux drapeaux</h3><div className="final-flag-cards">{flags.map((vote,index)=><article className="final-flag-card" key={FUKUSHIN[index]}><strong>{FUKUSHIN[index]}</strong><DecisionButtons value={vote} options={FINAL_DECISIONS} onChange={(value)=>setFlags((current)=>current.map((item,i)=>index===i?value:item))}/></article>)}</div><button className="primary" disabled={!flagResult} onClick={()=>finishPair(flagResult.toLowerCase())}>Valider la décision aux drapeaux</button></div>}</section>; }
+export function PoolTieBreakManager({ competitorIds, getCompetitor, onComplete }) {
+  const pairs=useMemo(()=>competitorIds.flatMap((akaId,index)=>competitorIds.slice(index+1).map((shiroId)=>({akaId,shiroId}))),[competitorIds]);
+  const [pairIndex,setPairIndex]=useState(0);
+  const [rows,setRows]=useState(()=>normalizeDirectFlagRows([],TIE_BREAK_ASSAULTS));
+  const [penalties,setPenalties]=useState({aka:[],shiro:[]});
+  const [maiWarnings,setMaiWarnings]=useState({aka:[],shiro:[]});
+  const [maiHistory,setMaiHistory]=useState([]);
+  const [decisions,setDecisions]=useState([]);
+  const [flags,setFlags]=useState(["","",""]);
+  const pair=pairs[pairIndex];
+  const positive=scoreDirectFlagRows(rows);
+  const score={...positive,akaNegative:penaltyTotal(penalties.aka),shiroNegative:penaltyTotal(penalties.shiro)};
+  score.akaTotal=score.akaPositive-score.akaNegative;
+  score.shiroTotal=score.shiroPositive-score.shiroNegative;
+  const dqA=isDisqualified(penalties.aka),dqB=isDisqualified(penalties.shiro);
+  const complete=rows.every(row=>Boolean(directFlagRowResult(row)));
+  const winner=determineIndividualMatchWinner({akaTotal:score.akaTotal,shiroTotal:score.shiroTotal,akaDisqualified:dqA,shiroDisqualified:dqB});
+  function addPenalty(side,p){setPenalties(old=>({...old,[side]:[...old[side],{...p,at:new Date().toISOString()}]}))}
+  function removePenalty(side,id){setPenalties(old=>({...old,[side]:removePenaltyFromChain(old[side],id)}))}
+  function addMai(side,index){
+    const at=new Date().toISOString(),warning={assaultIndex:index,assaultLabel:rows[index].label,at};
+    const {activeWarnings,conversion}=applyMaiWarning(maiWarnings[side],warning);
+    setMaiWarnings(old=>({...old,[side]:activeWarnings}));
+    if(conversion)setPenalties(old=>({...old,[side]:[...old[side],{...PENALTY_BY_ID.fujubun,at,automatic:true,source:"mai",maiConversion:conversion}]}));
+    setMaiHistory(old=>[...old,{type:"mai",label:"Maai "+side.toUpperCase(),detail:warning.assaultLabel,at},...(conversion?[{type:"mai_conversion",label:"Conversion Maai "+side.toUpperCase(),detail:conversion.consumed.map(w=>w.assaultLabel).join(" + ")+" → Fujubun",consumedCount:conversion.consumed.length,at}]:[])]);
+  }
+  function removeMai(side){
+    const removed=maiWarnings[side].at(-1);if(!removed)return;
+    setMaiWarnings(old=>({...old,[side]:old[side].slice(0,-1)}));
+    setMaiHistory(old=>[...old,{type:"mai_removed",label:"Maai retiré "+side.toUpperCase(),detail:removed.assaultLabel,at:new Date().toISOString()}]);
+  }
+  function finishPair(side){
+    const next=[...decisions,{...pair,winnerId:side==="aka"?pair.akaId:pair.shiroId}];
+    if(pairIndex+1<pairs.length){setDecisions(next);setPairIndex(pairIndex+1);setRows(normalizeDirectFlagRows([],TIE_BREAK_ASSAULTS));setPenalties({aka:[],shiro:[]});setMaiWarnings({aka:[],shiro:[]});setMaiHistory([]);setFlags(["","",""]);return;}
+    const wins=new Map(competitorIds.map(id=>[id,0]));next.forEach(({winnerId})=>wins.set(winnerId,wins.get(winnerId)+1));
+    const direct=new Map(next.map(({akaId,shiroId,winnerId})=>[[akaId,shiroId].sort().join("|"),winnerId]));
+    onComplete([...competitorIds].sort((a,b)=>wins.get(b)-wins.get(a)||(direct.get([a,b].sort().join("|"))===a?-1:1)));
+  }
+  if(!pair)return null;
+  const aka=getCompetitor(pair.akaId),shiro=getCompetitor(pair.shiroId),flagResult=voteResult(flags,false);
+  return <section className="match-manager randori-sheet pool-tie-break">
+    <div className="manager-header"><div><p className="surtitle">DÉPARTAGE DE LA POULE</p><h2>{competitorIds.map(id=>{const c=getCompetitor(id);return [c?.nom,c?.prenom].filter(Boolean).join(" ")}).join(" · ")}</h2><p>Comparaison {pairIndex+1} / {pairs.length}</p></div></div>
+    <ControlPanel match={{aka,shiro}} score={score} penalties={penalties} maiWarnings={maiWarnings} maiHistory={maiHistory} hasMai onAddPenalty={addPenalty} onRemovePenalty={removePenalty} onRemoveMai={removeMai} disabled={false}/>
+    <DirectFlagAssaults rows={rows} hasMai maiWarnings={maiWarnings} onAddMai={addMai} onFlag={(index,side,value)=>setRows(old=>setDirectFlagCount(old,index,side,value))} disabled={dqA||dqB}/>
+    <div className="match-result"><h3>{dqA||dqB?"Disqualification": "Résultat du départage"}</h3>
+      {dqA&&dqB?<p role="alert">Double disqualification : corriger les sanctions avant validation.</p>:winner&&(complete||dqA||dqB)?<button className="primary" onClick={()=>finishPair(winner)}>Valider la victoire {winner.toUpperCase()}</button>:complete?<div className="final-flags"><h3>Égalité après les trois attaques · décision aux drapeaux</h3><div className="final-flag-cards">{flags.map((vote,index)=><article className="final-flag-card" key={FUKUSHIN[index]}><strong>{FUKUSHIN[index]}</strong><DecisionButtons value={vote} options={FINAL_DECISIONS} onChange={value=>setFlags(old=>old.map((v,i)=>i===index?value:v))}/></article>)}</div><button className="primary" disabled={!flagResult||!flags.every(Boolean)} onClick={()=>finishPair(flagResult.toLowerCase())}>Valider la décision aux drapeaux</button></div>:<p>Renseigner les trois attaques pour valider.</p>}
+    </div>
+  </section>;
+}
 export default MatchManager;
