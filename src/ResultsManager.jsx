@@ -1,5 +1,5 @@
 import { downloadPdfWithDejaVu } from "./pdfExport.js";
-import { calculatePoolPodium, calculateFinalsPodium, isPoolComplete } from "./competitionLogic";
+import { calculatePoolPodium, calculateFinalsPodium, isPoolComplete, hasTwoPoolFinals } from "./competitionLogic";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 
 function ResultsManager({ competition }) {
@@ -40,11 +40,9 @@ function ResultsManager({ competition }) {
   }
 
   function requiresCategoryFinals(pool) {
-    if (pool.isFinalsPool || pool.isManualFinal || competitionRulesEngine.isKataDiscipline(pool.discipline)) return false;
+    if (pool.isFinalsPool || pool.isManualFinal) return false;
     const qualifiers = pools.filter((item) => String(item.categoryId) === String(pool.categoryId) && !item.isFinalsPool && !item.isManualFinal);
-    return qualifiers.length === 2
-      && qualifiers.every((item) => new Set(item.competitorIds || []).size >= 3)
-      && new Set(qualifiers.flatMap((item) => item.competitorIds || [])).size >= 6;
+    return hasTwoPoolFinals(qualifiers);
   }
 
   const finishedPools = pools.filter((pool) => pool.podium && !requiresCategoryFinals(pool));
