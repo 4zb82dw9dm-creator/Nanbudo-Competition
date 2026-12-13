@@ -754,6 +754,14 @@ footer span {
   font-weight: 700;
 }
 
+.pool-ranking .ranking-row > span {
+  font-weight: 400;
+}
+
+.pool-ranking .ranking-row:first-child > span {
+  font-weight: 700;
+}
+
 .results-print-view {
   display: none;
 }
