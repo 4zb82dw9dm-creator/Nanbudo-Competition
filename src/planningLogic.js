@@ -1,10 +1,10 @@
-import { disciplineLabel, normalizeTeamCombatPool } from "./competitionLogic.js";
+import { disciplineLabel, normalizeTeamCombatPool, hasTwoPoolFinals } from "./competitionLogic.js";
 
 export const PLANNING_TATAMIS = [1, 2, 3];
 export const isKata = (discipline = "") => String(discipline).startsWith("kata");
 export const minutesToTime = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}h${String(Math.round(minutes) % 60).padStart(2, "0")}`;
 
-const hasAutomaticFinals = (pools = []) => { const qualifiers = pools.filter(pool => !pool.isFinalsPool && !pool.isManualFinal); return qualifiers.length === 2 && qualifiers.every(pool => new Set(pool.competitorIds || []).size >= 3) && new Set(qualifiers.flatMap(pool => pool.competitorIds || [])).size >= 6; };
+const hasAutomaticFinals = hasTwoPoolFinals;
 
 // Two passes of 2 minutes per registered athlete or team.
 export const kataDuration = (count) => count * 4;
@@ -13,7 +13,7 @@ export const kataDuration = (count) => count * 4;
 export const combatPassageMinutes = (discipline) => discipline === "randori" ? 3.5 : 5.5;
 
 export function estimateCategoryDuration(pools = []) {
-  if (isKata(pools[0]?.discipline)) return kataDuration(new Set(pools.filter(pool => !pool.isFinalsPool).flatMap(pool => (pool.competitorIds || []).map(String))).size);
+  if (isKata(pools[0]?.discipline)) return kataDuration(new Set(pools.filter(pool => !pool.isFinalsPool).flatMap(pool => (pool.competitorIds || []).map(String))).size) + (hasAutomaticFinals(pools) ? 8 : 0);
   const matches = pools.filter((pool) => !pool.isFinalsPool).reduce((total, pool) => total + (pool.matches?.length || 0), 0);
   const passageMinutes = combatPassageMinutes(pools[0]?.discipline);
   const finalsMinutes = !isKata(pools[0]?.discipline) && hasAutomaticFinals(pools) ? 2 * passageMinutes : 0;
@@ -58,11 +58,11 @@ export function buildPlanning(competition) {
   const adjustments = competition.planningAdjustments || {};
   const categories = [...groups].map(([categoryId, allPools], sourceOrder) => { const pools = allPools.filter((pool) => !pool.isFinalsPool); const finalsPool = allPools.find((pool) => pool.isFinalsPool); return ({ categoryId, pools, sourceOrder,
     name: pools[0].nom?.replace(/ · Poule \d+$/, "") || "Catégorie", discipline: pools[0].discipline,
-    competitors: [...new Set(pools.flatMap((pool) => pool.competitorIds || []))], duration: estimateCategoryDuration(pools), finalMinutes: combatPassageMinutes(pools[0].discipline),
+    competitors: [...new Set(pools.flatMap((pool) => pool.competitorIds || []))], duration: estimateCategoryDuration(pools), finalMinutes: isKata(pools[0].discipline) ? 4 : combatPassageMinutes(pools[0].discipline),
     tatami: Number(adjustments[categoryId]?.tatami || pools[0].tatami || 1),
-    finals: !isKata(pools[0].discipline) && hasAutomaticFinals(pools) ? [
-      { label: "PETITE FINALE — 3e et 4e places", participants: "2e Poule 1 contre 2e Poule 2", match: finalsPool?.matches?.find((match) => match.finalType === "bronze") },
-      { label: "FINALE — 1re et 2e places", participants: "1re Poule 1 contre 1re Poule 2", match: finalsPool?.matches?.find((match) => match.finalType === "gold") },
+    finals: hasAutomaticFinals(pools) ? [
+      { label: "PETITE FINALE — 3e et 4e places", participants: "2e Poule 1 contre 2e Poule 2", match: isKata(pools[0].discipline) ? undefined : finalsPool?.matches?.find((match) => match.finalType === "bronze") },
+      { label: "FINALE — 1re et 2e places", participants: "1re Poule 1 contre 1re Poule 2", match: isKata(pools[0].discipline) ? undefined : finalsPool?.matches?.find((match) => match.finalType === "gold") },
     ] : [],
     requestedOrder: adjustments[categoryId]?.order == null ? null : Number(adjustments[categoryId].order),
     requestedStart: adjustments[categoryId]?.start == null ? null : Number(adjustments[categoryId].start) }); });
