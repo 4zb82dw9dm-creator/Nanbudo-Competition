@@ -1885,10 +1885,16 @@ footer span {
   min-width: 0;
 }
 
-/* On short tablet screens, allow the entire score sheet to scroll. */
+/* Keep the refereeing controls visible on short screens, including landscape tablets.
+   If penalties or Maai history grow, scroll inside the panel rather than unpinning it. */
 @media (max-height: 900px) {
   .randori-control-zone {
-    position: static;
+    position: sticky;
+    align-self: start;
+    align-content: start;
+    max-height: 55vh;
+    max-height: 55dvh;
+    overflow-y: auto;
   }
 }
 
