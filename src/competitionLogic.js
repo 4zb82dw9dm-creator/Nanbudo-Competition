@@ -202,6 +202,7 @@ export function buildPoolsForCategory(category, options = {}) {
   if (category.teamCompetition || category.discipline === "ju_randori_equipe") return [];
   const { tatamiCount = 1, startIndex = 0, competitors = [] } = options;
   const normalizedTatamiCount = Math.max(1, Number(tatamiCount) || 1);
+  const isKata = competitionRulesEngine.isKataDiscipline(category.discipline);
   const isCombat = ["randori", "ju_randori"].includes(category.discipline);
   const weights = new Map(competitors.map((competitor) => [String(competitor.id), Number(competitor.poids)]));
   const shuffled = isCombat ? [...category.competitorIds].sort((a, b) => {
@@ -210,7 +211,8 @@ export function buildPoolsForCategory(category, options = {}) {
     const vb = Number.isFinite(wb) && wb > 0 ? wb : Number.POSITIVE_INFINITY;
     return va - vb;
   }) : shuffle(category.competitorIds);
-  const poolCount = Math.max(1, Math.ceil(shuffled.length / (isCombat ? 5 : 4)));
+  // Kata is ranked across the whole category, without any competitor cap.
+  const poolCount = isKata ? 1 : Math.max(1, Math.ceil(shuffled.length / (isCombat ? 5 : 4)));
   const buckets = Array.from({ length: poolCount }, () => []);
   if (isCombat) {
     const base = Math.floor(shuffled.length / poolCount);
@@ -228,7 +230,7 @@ export function buildPoolsForCategory(category, options = {}) {
       id: `${Date.now()}-${category.id}-${index}`,
       categoryId: category.id,
       discipline: category.discipline,
-      nom: `${category.nom} · Poule ${index + 1}`,
+      nom: isKata ? category.nom : `${category.nom} · Poule ${index + 1}`,
       competitorIds: ids,
       tatami,
       matches: generateMatches(ids, category, index, tatami),
