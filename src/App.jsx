@@ -4,6 +4,7 @@ import CompetitionManager from "./CompetitionManager";
 import PublicRegistration from "./PublicRegistration";
 import { competitionPublicSlug, currentRoute, publicRegistrationSlug } from "./routing";
 import { persistCompetitions } from "./registrationProcessing";
+import { excludeWithdrawnMatches } from "./competitorWithdrawal.js";
 import { isSupabaseConfigured, loadCompetitions, removeCompetition, saveCompetition } from "./supabase";
 import { OFFLINE_QUEUE_CHANGED_EVENT, pendingMatchResultCount, syncPendingMatchResults } from "./offlineResultQueue";
 
@@ -105,7 +106,7 @@ function mergePools(localPools = [], remotePools = []) {
 
 function mergeCompetition(localCompetition, remoteCompetition) {
   const activeCategories = new Map((remoteCompetition.categories || []).map((category) => [String(category.id), category]));
-  const pools = mergePools(localCompetition?.pools || [], remoteCompetition.pools || []).filter((pool) => {
+  const pools = excludeWithdrawnMatches(mergePools(localCompetition?.pools || [], remoteCompetition.pools || []), remoteCompetition.withdrawnCompetitorIds).filter((pool) => {
     // Never resurrect an unplayed pool belonging to a removed or merged category.
     // Preserve recorded progress for explicit review rather than losing results.
     if (pool.podium || (pool.matches || []).some((match) => match.statut !== "À jouer")) return true;

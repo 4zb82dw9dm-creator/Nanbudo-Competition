@@ -147,6 +147,25 @@ export function buildPlanning(competition) {
   });
   combatEntries.push(...manualFinalEntries);
   const ceremonyStart = Math.max(combatStart, ...combatEntries.map((item) => item.end));
+  const reserved = competition.withdrawalPlanning;
+  if (reserved) {
+    const entries = [...kataEntries, ...combatEntries];
+    const byId = new Map(entries.map(entry => [String(entry.categoryId), entry]));
+    const restore = slots => (slots || []).flatMap(slot => {
+      const current = byId.get(slot.categoryId);
+      if (!current) return [];
+      byId.delete(slot.categoryId);
+      return [{ ...current, ...slot }];
+    });
+    const morning = restore(reserved.morning);
+    const afternoon = restore(reserved.afternoon);
+    // New categories can be added later; they must not replace reserved slots.
+    for (const entry of byId.values()) (kataEntries.includes(entry) ? morning : afternoon).push(entry);
+    const morningEnd = Math.max(reserved.kataEnd, ...morning.map(e => e.end));
+    const afternoonEnd = Math.max(reserved.ceremonyStart, ...afternoon.map(e => e.end));
+    return { entries: [...morning, ...afternoon], morningEntries: morning, afternoonEntries: afternoon, youthFirst,
+      kataEnd: morningEnd, combatStart: reserved.combatStart, lunchBreakMinutes, morningEnd, afternoonStart: reserved.combatStart, ceremonyStart: afternoonEnd };
+  }
   return { entries: [...kataEntries, ...combatEntries], morningEntries: kataEntries, afternoonEntries: combatEntries, youthFirst, kataEnd, combatStart, lunchBreakMinutes, morningEnd: kataEnd, afternoonStart: combatStart, ceremonyStart };
 }
 

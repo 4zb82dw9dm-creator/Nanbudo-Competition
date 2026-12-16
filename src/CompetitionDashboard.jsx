@@ -15,6 +15,7 @@ import { validateRegistrationForm } from "./registrationProcessing";
 import { exportRegistrationsCsv, exportRegistrationsPdf } from "./registrationExports";
 import { DEMO_COMPETITION_MARKER, TEST_COMPETITION_2_NAME, simulateCompleteTestCompetition } from "./demoCompetitionData";
 import { publicRegistrationUrl } from "./routing";
+import { withdrawCompetitor } from "./competitorWithdrawal.js";
 export { REGISTRATION_EXPORT_COLUMNS } from "./registrationExports";
 
 export const AGE_OPTIONS = Array.from({ length: 95 }, (_, index) => index + 5);
@@ -88,7 +89,11 @@ export function createEmptyParticipantRows(count = 15) {
 
 function CompetitionDashboard({ competition: rawCompetition, onBack, onUpdateCompetition: persistCompetition }) {
   const competition = useMemo(() => compactCompetitionFusionNames(normalizeTeamCombatPool(rawCompetition)), [rawCompetition]);
-  const onUpdateCompetition = next => persistCompetition(compactCompetitionFusionNames(normalizeTeamCombatPool(next)));
+  const onUpdateCompetition = next => {
+    // Explicit planning changes release reservations; withdrawal itself keeps them.
+    if (next.withdrawalPlanning === competition.withdrawalPlanning && (next.planningAdjustments !== competition.planningAdjustments || next.planningMode !== competition.planningMode)) next = { ...next, withdrawalPlanning: undefined };
+    persistCompetition(compactCompetitionFusionNames(normalizeTeamCombatPool(next)));
+  };
   useEffect(() => { const normalized = normalizeTeamCombatPool(rawCompetition); if (normalized !== rawCompetition) persistCompetition(compactCompetitionFusionNames(normalized)); }, [rawCompetition]);
   const [view, setView] = useState("dashboard");
   const [showForm, setShowForm] = useState(false);
@@ -172,7 +177,11 @@ function CompetitionDashboard({ competition: rawCompetition, onBack, onUpdateCom
     resetForm();
   }
   function editCompetitor(competitor) { setEditingId(competitor.id); setForm({ club: competitor.club || "", ville: competitor.ville || "", responsableClub: competitor.responsableClub || "", email: competitor.email || "", telephoneResponsable: competitor.telephoneResponsable || "", participants: [{ nom: competitor.nom || "", prenom: competitor.prenom || "", sexe: competitor.sexe || "", dateNaissance: competitor.dateNaissance || "", ceinture: competitor.ceinture || "", niveauKata: competitor.niveauKata || "", typeCombat: competitor.typeCombat || "", poids: competitor.poids ?? "", typeInscription: competitor.typeInscription || "Compétiteur", discipline: competitor.categoriesInscription || (competitor.categorieInscription ? [competitor.categorieInscription] : []), fonctionArbitrage: Array.isArray(competitor.fonctionArbitrage) ? competitor.fonctionArbitrage : (competitor.fonctionArbitrage || competitor.roleArbitre ? String(competitor.fonctionArbitrage || competitor.roleArbitre).split(",").map((value) => value.trim()).filter(Boolean) : []), kataEquipe: Boolean(competitor.kataEquipe), juRandoriEquipe: Boolean(competitor.juRandoriEquipe), juRandoriOpen: Boolean(competitor.juRandoriOpen), observations: competitor.observations || "" }] }); setShowForm(true); }
-  function deleteCompetitor(id) { if (window.confirm("Supprimer cette inscription ?")) onUpdateCompetition({ ...competition, competitors: competitors.filter((competitor) => competitor.id !== id) }); }
+  function deleteCompetitor(id) {
+    if (!window.confirm("Retirer ce compétiteur de toutes ses épreuves ? Les autres compétiteurs, poules, tatamis, horaires et résultats sont conservés.")) return;
+    try { onUpdateCompetition(withdrawCompetitor(competition, id)); }
+    catch (error) { window.alert(error.message); }
+  }
   function validateCompetitor(id) { onUpdateCompetition({ ...competition, competitors: competitors.map((competitor) => competitor.id === id ? { ...competitor, statutInscription: "Validée" } : competitor) }); }
   function closeRegistrations() { if (competitors.length === 0) return alert("Ajoutez au moins une inscription avant la clôture."); const preservedWorldCategories = competition.categoryMode === "world_championship_2026" && Array.isArray(competition.categories) && competition.categories.length > 0; onUpdateCompetition({ ...competition, statut: "Catégories générées", categories: preservedWorldCategories ? competition.categories : buildAutomaticCategories(competitors), pools: [] }); setView("categories"); }
   function exportCompetition() { const blob = new Blob([JSON.stringify(competition, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "nanbudo-competition.json"; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
