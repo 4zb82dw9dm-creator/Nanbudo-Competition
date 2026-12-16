@@ -3,7 +3,7 @@ import MatchManager, { PoolTieBreakManager } from "./MatchManager";
 import TeamEventsManager from "./TeamEventsManager";
 import KataSheet from "./KataSheet";
 import CompetitionControl from "./CompetitionControl";
-import { kataScore, calculatePoolPodium, calculateFinalsPodium, synchronizeTwoPoolFinals, createKataTieBreakMatches, restoreMissingKataSecondRound, normalizeKataTieBreakRounds, disciplineLabel } from "./competitionLogic";
+import { kataScore, calculatePoolPodium, calculateFinalsPodium, synchronizeTwoPoolFinals, createKataTieBreakMatches, restoreMissingKataSecondRound, normalizeKataTieBreakRounds, disciplineLabel, isPoolComplete } from "./competitionLogic";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 import { findNextArbitrationPassage, sortArbitrationMatches } from "./arbitrationSorting";
 import { arbitrationSheetKey, loadArbitrationDraft } from "./arbitrationDraftStorage";
@@ -27,6 +27,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
   const [selected, setSelected] = useState(null);
   const [resumePool, setResumePool] = useState(null);
   const resumePoolRef = useRef(null);
+  const tieAlertRef = useRef(null);
   const [historyMatch, setHistoryMatch] = useState(null);
   const [pendingTieBreak, setPendingTieBreak] = useState(null);
   const [kataFlagTie, setKataFlagTie] = useState(null);
@@ -116,6 +117,12 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [resumePool, selected, pendingTieBreak, kataFlagTie, historyMatch, showControl, teamBoutId]);
+
+  useEffect(() => {
+    if (!pendingTieBreak) return undefined;
+    const frame = requestAnimationFrame(() => tieAlertRef.current?.scrollIntoView({ block: "start", behavior: "auto" }));
+    return () => cancelAnimationFrame(frame);
+  }, [pendingTieBreak]);
 
   useEffect(() => {
     if (!selectedTimingKey || !selectedMatch || selectedMatch.statut === "Terminé") return;
@@ -319,7 +326,7 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     });
     onUpdateCompetition({ ...competition, pools: synchronizeTwoPoolFinals(updatedPools), statut: "Résultats disponibles" });
     if (!isKataMatch) {
-      setResumePool({ poolId: selectedPool.id, tatami: String(selectedMatch.tatami || "Non affecté") });
+      setResumePool({ poolId: selectedPool.id, matchId: completedMatch.id, tatami: String(selectedMatch.tatami || "Non affecté") });
     }
     setSelected(null);
     return true;
@@ -360,6 +367,59 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
       percentage: total ? Math.round((finished / total) * 100) : 0,
       label: finished === total ? "Terminée" : finished > 0 ? "En cours" : "À venir",
     };
+  }
+
+  function competitorLabel(id) {
+    const person = getCompetitor(id);
+    return person ? [person.nom, person.prenom].filter(Boolean).join(" ") : "Non renseigné";
+  }
+
+  function renderLastCombat(pool) {
+    const match = pool?.matches?.find((item) => item.id === resumePool?.matchId);
+    if (!match || match.statut !== "Terminé") return null;
+    return <div style={{ margin: "10px 0", padding: "12px 16px", borderRadius: 10, background: "#f2f5fa" }}>
+      <strong>Résultat du dernier combat</strong>
+      <p style={{ margin: "6px 0" }}>AKA · {competitorLabel(match.akaId)} : {match.akaScore ?? "—"}<br />SHIRO · {competitorLabel(match.shiroId)} : {match.shiroScore ?? "—"}</p>
+      <strong>{match.winnerId ? "Vainqueur : " + competitorLabel(match.winnerId) : "Égalité / vainqueur non déterminé"}</strong>
+    </div>;
+  }
+
+  function renderCompletedCombatPool(pool) {
+    if (!isPoolComplete(pool)) return <p role="status">Tous les combats de cette poule sur ce tatami sont terminés. Des combats restent à arbitrer.</p>;
+    const category = getCategory(pool.categoryId);
+    const categoryPools = pools.filter((item) => String(item.categoryId) === String(pool.categoryId) && item.discipline === pool.discipline);
+    const qualifiers = categoryPools.filter((item) => !item.isFinalsPool && !item.isManualFinal);
+    const needsFinals = !pool.isFinalsPool && !pool.isManualFinal && qualifiers.length === 2
+      && qualifiers.every((item) => new Set(item.competitorIds || []).size >= 3)
+      && new Set(qualifiers.flatMap((item) => item.competitorIds || [])).size >= 6;
+    const poolOnly = !pool.isFinalsPool && !pool.isManualFinal && (needsFinals || categoryPools.filter((item) => !item.isFinalsPool && !item.isManualFinal).length > 1 || categoryPools.some((item) => item.isFinalsPool || item.isManualFinal));
+    const calculation = pool.isManualFinal && pool.podium ? { pool, tieGroups: [] } : pool.isFinalsPool ? calculateFinalsPodium(pool) : calculatePoolPodium(pool);
+    const result = calculation.pool;
+    if (calculation.tieGroups.length || !result.podium?.firstId) return <section role="alert" style={{ margin: "12px 0", padding: 18, border: "2px solid #b45309", borderRadius: 12, background: "#fff7e6" }}>
+      <h3 style={{ margin: "0 0 8px", color: "#92400e" }}>ATTENTION — {calculation.tieGroups.length ? "DÉPARTAGE NÉCESSAIRE" : "RÉSULTAT À COMPLÉTER"}</h3>
+      <p>{category?.nom || pool.nom} · Aucun classement définitif ne peut être annoncé.</p>
+      {renderLastCombat(pool)}
+      {calculation.tieGroups.length > 0 && <><p>Compétiteurs à départager :</p><ul>{calculation.tieGroups.map((ids, index) => <li key={index}>{ids.map(competitorLabel).join(" / ")}</li>)}</ul><button className="primary" type="button" onClick={() => setPendingTieBreak({ poolId: pool.id, tieGroups: calculation.tieGroups, groupIndex: 0, order: [] })}>Arbitrer le départage</button></>}
+      {!calculation.tieGroups.length && <p>Vérifiez le résultat des finales dans la liste des combats ci-dessous.</p>}
+    </section>;
+    const podiumIds = [result.podium.firstId, result.podium.secondId, result.podium.thirdId, result.podium.fourthId].filter((id) => id != null);
+    const rows = !pool.isFinalsPool && !pool.isManualFinal && result.rankingLocked?.length
+      ? result.rankingLocked
+      : podiumIds.map((competitorId) => ({ competitorId }));
+    const heading = poolOnly ? "CLASSEMENT DE LA POULE" : pool.isFinalsPool || pool.isManualFinal ? "PODIUM DE LA CATÉGORIE" : "CLASSEMENT DE LA CATÉGORIE";
+    return <section aria-label={heading} style={{ margin: "12px 0", padding: 18, border: "2px solid #166534", borderRadius: 12, background: "#f0fdf4" }}>
+      <p className="surtitle" style={{ color: "#166534" }}>{heading} · TERMINÉ</p>
+      <h3 style={{ margin: "6px 0" }}>{disciplineLabel(pool.discipline)} · {category?.nom || pool.nom || "Catégorie"}</h3>
+      {poolOnly && <p>{pool.nom} — {needsFinals ? "Le podium de la catégorie sera établi après les finales." : "Ce classement concerne uniquement cette poule."}</p>}
+      {renderLastCombat(pool)}
+      <ol style={{ listStyle: "none", padding: 0, margin: "12px 0 0", display: "grid", gap: 7 }}>
+        {rows.map((entry, index) => <li key={entry.competitorId} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 8, background: index === 0 ? "#fef3c7" : "#ffffff", border: "1px solid #d5e5d8" }}>
+          <strong style={{ minWidth: 42 }}>{index + 1}{index === 0 ? "er" : "e"}</strong>
+          <span style={{ flex: "1 1 160px", fontWeight: index === 0 ? 800 : 400 }}>{competitorLabel(entry.competitorId)}{getCompetitor(entry.competitorId)?.club && <small style={{ display: "block", color: "#475569" }}>{getCompetitor(entry.competitorId).club}</small>}</span>
+          {entry.victories != null && <span>{entry.victories} victoire{entry.victories === 1 ? "" : "s"} · {entry.negativePoints ?? 0} pts négatifs</span>}
+        </li>)}
+      </ol>
+    </section>;
   }
 
   function renderMatchCard(pool, match, currentMatchId) {
@@ -417,7 +477,16 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
       <button type="button" className="primary" disabled={!complete} onClick={confirmFlagVote}>{complete && tied.length ? "Revoter avec les couleurs restantes" : "Valider la décision aux drapeaux"}</button>
     </section>;
   }
-  if (pendingTieBreak) return <div className="arbitration-manager"><PoolTieBreakManager key={`${pendingTieBreak.poolId}-${pendingTieBreak.groupIndex}`} competitorIds={pendingTieBreak.tieGroups[pendingTieBreak.groupIndex]} getCompetitor={getCompetitor} onComplete={completeTieGroup} /></div>;
+  if (pendingTieBreak) {
+    const tiePool = pools.find((item) => item.id === pendingTieBreak.poolId);
+    const names = pendingTieBreak.tieGroups[pendingTieBreak.groupIndex].map(competitorLabel);
+    return <div className="arbitration-manager"><section ref={tieAlertRef} role="alert" style={{ scrollMarginTop: 80, padding: 18, marginBottom: 16, border: "3px solid #b45309", borderRadius: 12, background: "#fff7e6", color: "#78350f" }}>
+      <h2 style={{ margin: "0 0 8px" }}>ATTENTION — DÉPARTAGE NÉCESSAIRE</h2>
+      <p><strong>{getCategory(tiePool?.categoryId)?.nom || tiePool?.nom || "Catégorie"}</strong> · Classement non définitif</p>
+      <p>Groupe {pendingTieBreak.groupIndex + 1} / {pendingTieBreak.tieGroups.length} : {names.join(" / ")}</p>
+      {renderLastCombat(tiePool)}
+    </section><PoolTieBreakManager key={`${pendingTieBreak.poolId}-${pendingTieBreak.groupIndex}`} competitorIds={pendingTieBreak.tieGroups[pendingTieBreak.groupIndex]} getCompetitor={getCompetitor} onComplete={completeTieGroup} /></div>;
+  }
   if (historyMatch) {
     const pool = pools.find((item) => item.id === historyMatch.poolId);
     const match = pool?.matches.find((item) => item.id === historyMatch.matchId);
@@ -438,11 +507,11 @@ function ArbitrationManager({ competition, onUpdateCompetition }) {
     const pool = resumedMatches[0].pool;
     const progress = poolProgress(resumedMatches);
     const next = resumedMatches.find(({ match }) => match.statut !== "Terminé");
-    return <div className="arbitration-manager" ref={resumePoolRef}>
+    return <div className="arbitration-manager" ref={resumePoolRef} style={{ scrollMarginTop: 80 }}>
       <button className="back-button" type="button" onClick={() => { handleTatamiSelection(resumePool.tatami); setResumePool(null); }}>← Retour au tatami {resumePool.tatami}</button>
       <section className="pool-passage-group">
-        <div className="pool-passage-header"><div><p className="surtitle">{disciplineLabel(pool.discipline)} · TATAMI {resumePool.tatami}</p><h3>{pool.nom || getCategory(pool.categoryId)?.nom || "Poule"}</h3><p>{progress.finished} / {progress.total} combats terminés</p></div><span className={`pool-progress-status ${next ? "current" : "complete"}`}>{next ? "En cours" : "Terminée"}</span><div className="pool-progress-track"><span style={{ width: `${progress.percentage}%` }} /></div></div>
-        {next ? <div className="next-passage-callout"><div><strong>COMBAT SUIVANT</strong><p>#{next.match.ordre} · AKA {getCompetitor(next.match.akaId)?.nom} {getCompetitor(next.match.akaId)?.prenom} / SHIRO {getCompetitor(next.match.shiroId)?.nom} {getCompetitor(next.match.shiroId)?.prenom}</p></div><button className="primary" type="button" onClick={() => setSelected({ poolId: pool.id, matchId: next.match.id })}>Arbitrer le combat suivant</button></div> : <p role="status">Tous les combats de cette poule sont terminés.</p>}
+        <div className="pool-passage-header"><div><p className="surtitle">{disciplineLabel(pool.discipline)} · TATAMI {resumePool.tatami}</p><h3>{pool.nom || getCategory(pool.categoryId)?.nom || "Poule"}</h3><p>{progress.finished} / {progress.total} combats terminés</p></div><span className={`pool-progress-status ${next || !pool.podium ? "current" : "complete"}`}>{next || !isPoolComplete(pool) ? "En cours" : pool.podium ? "Terminée" : "Résultat à confirmer"}</span><div className="pool-progress-track"><span style={{ width: `${progress.percentage}%` }} /></div></div>
+        {next ? <div className="next-passage-callout"><div><strong>COMBAT SUIVANT</strong><p>#{next.match.ordre} · AKA {getCompetitor(next.match.akaId)?.nom} {getCompetitor(next.match.akaId)?.prenom} / SHIRO {getCompetitor(next.match.shiroId)?.nom} {getCompetitor(next.match.shiroId)?.prenom}</p></div><button className="primary" type="button" onClick={() => setSelected({ poolId: pool.id, matchId: next.match.id })}>Arbitrer le combat suivant</button></div> : renderCompletedCombatPool(pool)}
         <div className="competition-list">{resumedMatches.map(({ pool: matchPool, match }) => renderMatchCard(matchPool, match, next?.match.id))}</div>
       </section>
     </div>;
