@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateMatches, calculateRanking, calculatePoolPodium, isPoolComplete } from "../src/competitionLogic.js";
+import { buildPoolsForCategory, generateMatches, calculateRanking, calculatePoolPodium, isPoolComplete } from "../src/competitionLogic.js";
 
 const ids = ["A", "B", "C", "D"];
 const category = { id: "kata-test", discipline: "kata_individuel", kataGroup: "Kata 2" };
@@ -46,4 +46,39 @@ test("ranking uses sum and average of both Kata performances", () => {
   assert.equal(outcome.tieGroups.length, 1);
   assert.deepEqual(outcome.tieGroups[0], ["A", "B"]);
   assert.equal(outcome.pool.podium, null);
+});
+
+test("Kata categories of any size generate one complete category with two passages per competitor", () => {
+  for (const count of [1, 4, 5, 6, 7, 8, 12, 31]) {
+    const competitorIds = Array.from({ length: count }, (_, index) => "K" + index);
+    const input = { ...category, nom: "Kata 2 · Seniors", competitorIds };
+    const generated = buildPoolsForCategory(input, { tatamiCount: 3, startIndex: 1 });
+    assert.equal(generated.length, 1, "Kata must not be partitioned");
+    const [pool] = generated;
+    assert.equal(pool.nom, input.nom);
+    assert.deepEqual([...pool.competitorIds].sort(), [...competitorIds].sort());
+    assert.equal(pool.matches.length, 2 * count);
+    assert.equal(pool.tatami, 2);
+    for (const id of competitorIds) {
+      assert.deepEqual(pool.matches.filter(m => m.competitorId === id).map(m => m.kataRound), [1, 2]);
+    }
+    const completed = { ...pool, matches: pool.matches.map((m, i) => ({ ...m, statut: i === 2 * count - 1 ? "À jouer" : "Terminé", finalScore: 4 + competitorIds.indexOf(m.competitorId) / 10 })) };
+    assert.equal(calculatePoolPodium(completed).pool.podium, null);
+    completed.matches.at(-1).statut = "Terminé";
+    const result = calculatePoolPodium(completed);
+    assert.equal(result.tieGroups.length, 0);
+    assert.equal(result.pool.podium.firstId, competitorIds.at(-1));
+    assert.equal(result.pool.rankingLocked.length, count);
+  }
+  assert.deepEqual(buildPoolsForCategory({ ...category, competitorIds: [] }), []);
+});
+
+test("Randori and Ju-Randori retain the existing combat pool limit of five", () => {
+  const competitorIds = Array.from({ length: 12 }, (_, i) => "C" + i);
+  for (const discipline of ["randori", "ju_randori"]) {
+    const pools = buildPoolsForCategory({ id: discipline, nom: discipline, discipline, competitorIds });
+    assert.equal(pools.length, 3);
+    assert.ok(pools.every(pool => pool.competitorIds.length <= 5));
+    assert.deepEqual(pools.flatMap(pool => pool.competitorIds).sort(), [...competitorIds].sort());
+  }
 });
