@@ -194,6 +194,12 @@ export function generateMatches(competitorIds, category, poolIndex = 0, tatami =
     }
     rotation.splice(1, 0, rotation.pop());
   }
+  if (category.discipline === "randori" && competitorIds.length === 5 && matches.length === 10) {
+    // Use a five-person order that still caps consecutive bouts at two
+    // when any one competitor withdraws and their bouts are simply removed.
+    const withdrawalSafeOrder = [0, 1, 2, 3, 4, 7, 5, 8, 6, 9];
+    return withdrawalSafeOrder.map((index, order) => ({ ...matches[index], ordre: order + 1 }));
+  }
   return matches;
 }
 
