@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { COMPLETE_TEST_COMPETITION_NAME, createCompleteTestCompetition, simulateCompleteTestCompetition } from "../src/demoCompetitionData.js";
-import { calculateRanking, generateMatches, unresolvedPoolTieGroups } from "../src/competitionLogic.js";
+import { buildAutomaticCategories, calculateRanking, generateMatches, unresolvedPoolTieGroups } from "../src/competitionLogic.js";
 import { ageCompetitionRule, prepareCategoriesForPools } from "../src/categoryRules.js";
 
-test("Kata groups follow the mandatory age boundaries", () => {
+test("Demo age recommendations remain available", () => {
   assert.equal(ageCompetitionRule(5).kataGroup, "Kata 0");
   assert.equal(ageCompetitionRule(7).kataGroup, "Kata 0");
   assert.equal(ageCompetitionRule(8).kataGroup, "Kata 1");
@@ -13,7 +13,7 @@ test("Kata groups follow the mandatory age boundaries", () => {
   assert.equal(ageCompetitionRule(12).kataGroup, "Kata 2");
 });
 
-test("pool preparation corrects an invalid Kata group even after a manual category edit", () => {
+test("pool preparation preserves a manually selected Kata group regardless of age", () => {
   const competitors = [{ id: "child", sexe: "Homme", age: 10 }];
   const [category] = prepareCategoriesForPools([{
     id: "wrong-kata",
@@ -23,8 +23,8 @@ test("pool preparation corrects an invalid Kata group even after a manual catego
     competitorIds: ["child"],
     manual: true,
   }], competitors);
-  assert.equal(category.kataGroup, "Kata 1");
-  assert.match(category.nom, /^Kata 1\b/);
+  assert.equal(category.kataGroup, "Kata 0");
+  assert.match(category.nom, /^Kata 0\b/);
 });
 
 test("the complete demo has 100 competitors, 30 referees and broad age coverage", () => {
@@ -46,7 +46,7 @@ test("the complete demo has 100 competitors, 30 referees and broad age coverage"
   assert.ok(Object.values(demo.refereeAssignments).every((team) => Object.keys(team).length === 8));
 });
 
-test("automatic demo categories never mix sexes and use the mandatory Kata group", () => {
+test("demo categories never mix sexes and retain the sample Kata group", () => {
   const demo = createCompleteTestCompetition();
   const competitors = demo.competitors.filter(({ typeInscription }) => typeInscription === "Compétiteur");
   for (const category of demo.categories) {
@@ -94,13 +94,13 @@ test("pool preparation keeps two undersized sex groups separate unless manually 
   assert.equal(manual.competitorIds.length, 4);
 });
 
-test("pool preparation converts Randori and Kata 0/1 above 12", () => {
+test("pool preparation converts Randori above 12 but preserves Kata level", () => {
   const competitors = [{ id: "adult", sexe: "Homme", age: 18 }];
   const [combat] = prepareCategoriesForPools([{ id: "r", nom: "Randori · Seniors · Homme", discipline: "randori", registrationCategory: "Randori", competitorIds: ["adult"] }], competitors);
   const [kata] = prepareCategoriesForPools([{ id: "k", nom: "Kata 1 · Seniors · Homme", discipline: "kata_individuel", kataGroup: "Kata 1", competitorIds: ["adult"] }], competitors);
   assert.equal(combat.discipline, "ju_randori");
   assert.equal(combat.registrationCategory, "Ju Randori");
-  assert.equal(kata.kataGroup, "Kata 2");
+  assert.equal(kata.kataGroup, "Kata 1");
 });
 
 test("one category always remains on one tatami and planning disciplines are session-ready", () => {
@@ -140,4 +140,20 @@ test("combat matches alternate competitors within each round", () => {
   assert.equal(new Set(matches.flatMap(({ akaId, shiroId }) => [akaId, shiroId])).size, 4);
   assert.equal(new Set([matches[0].akaId, matches[0].shiroId, matches[1].akaId, matches[1].shiroId]).size, 4);
   assert.equal(new Set(matches.map(({ akaId, shiroId }) => [akaId, shiroId].sort().join("-"))).size, 6);
+});
+
+test("automatic Kata groups ignore age, preserve enrollment levels and leave missing levels for manual choice", () => {
+  const people = [
+    { id: "a", age: 6, sexe: "Homme", categoriesInscription: ["Kata 0", "Randori"] },
+    { id: "b", age: 15, sexe: "Homme", categoriesInscription: ["Kata 0", "Randori"] },
+    { id: "c", age: 20, sexe: "Femme", niveauKata: "Kata 1", categoriesInscription: ["Kata"] },
+    { id: "d", age: 10, sexe: "Homme", categoriesInscription: ["Kata"] }
+  ];
+  const categories = buildAutomaticCategories(people);
+  const kata = categories.filter(c => c.discipline === "kata_individuel");
+  assert.deepEqual(kata.find(c => c.kataGroup === "Kata 0").competitorIds, ["a", "b"]);
+  assert.equal(kata.find(c => c.competitorIds.includes("c")).kataGroup, "Kata 1");
+  assert.equal(kata.find(c => c.competitorIds.includes("d")).kataGroup, "");
+  assert.equal(categories.filter(c => c.discipline === "randori").length, 2);
+  assert.deepEqual(prepareCategoriesForPools(kata, people).map(c => c.kataGroup), ["Kata 0", "Kata 1", ""]);
 });

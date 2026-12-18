@@ -1,6 +1,6 @@
-import { DEFAULT_KATA_GROUP, getValidKataGroup } from "./constants/katas.js";
+import { DEFAULT_KATA_GROUP, getValidKataGroup, KATA_GROUP_OPTIONS } from "./constants/katas.js";
 import { competitionRulesEngine } from "./rules/competitionRulesEngine.js";
-import { ageCompetitionRule, categoryCompetitionRule, categoryFromBirthYear, competitorFfkCategory, ffkCategoryName, ffkCategoryRank } from "./categoryRules.js";
+import { competitorFfkCategory, ffkCategoryName, ffkCategoryRank } from "./categoryRules.js";
 
 export const DISCIPLINES = Object.entries(competitionRulesEngine.ruleset.disciplines).map(([id, discipline]) => ({
   id,
@@ -109,18 +109,21 @@ export function buildAutomaticCategories(inscriptions) {
       const age = inscription.age ?? calculateAge(inscription.dateNaissance);
       const birthCategory = competitorFfkCategory({ ...inscription, age });
       const isKata = competitionRulesEngine.isKataDiscipline(discipline);
-      const kataLevel = inscription.niveauKata || (categoryCompetitionRule(birthCategory)?.kataGroup || ageCompetitionRule(age)?.kataGroup || DEFAULT_KATA_GROUP);
+      const requestedKata = inscription.niveauKata || String(registrationCategory).match(/^Kata\s*[0-3]\b/i)?.[0] || "";
+      const normalizedKata = requestedKata.replace(/^kata\s*/i, "Kata ").replace(/^Kata 3$/, "Kata 2");
+      const kataLevel = KATA_GROUP_OPTIONS.includes(normalizedKata) ? normalizedKata : "";
+      const kataLabel = kataLevel || "Kata à définir";
       const juLevel = discipline === "ju_randori" ? (String(registrationCategory).match(/(?:ju[\s-]*randori)\s*([12])\b/i)?.[1] || "") : "";
-      const key = [isKata ? kataLevel : discipline, juLevel, birthCategory, inscription.sexe, isKata ? kataLevel : gradeBand(inscription.grade)].join("|");
+      const key = (isKata ? [discipline, kataLabel, inscription.sexe] : [discipline, juLevel, birthCategory, inscription.sexe, gradeBand(inscription.grade)]).join("|");
       if (!groups.has(key)) {
         groups.set(key, {
           id: `${discipline}-${key}`.replace(/\s+/g, "-").toLowerCase(),
-          nom: `${isKata ? kataLevel : registrationCategory} · ${birthCategory} · ${inscription.sexe} · ${isKata ? kataLevel : gradeBand(inscription.grade)}`,
+          nom: isKata ? `${kataLabel} · ${inscription.sexe}` : `${registrationCategory} · ${birthCategory} · ${inscription.sexe} · ${gradeBand(inscription.grade)}`,
           discipline,
           registrationCategory,
-          ageGroup: birthCategory,
+          ageGroup: isKata ? "" : birthCategory,
           sexe: inscription.sexe,
-          gradeGroup: gradeBand(inscription.grade),
+          gradeGroup: isKata ? "" : gradeBand(inscription.grade),
           competitorIds: [],
           kataGroup: isKata ? kataLevel : "",
           statut: "À valider",

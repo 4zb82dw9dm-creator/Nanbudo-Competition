@@ -46,7 +46,9 @@ export function parseClubWorkbook(buffer) {
     const combatValue = clean(get("Combat"));
     const combat = selected(combatValue), kata = selected(get("Kata"));
     const combatDiscipline = /^randori$/i.test(combatValue) ? "Randori" : /^ju[ -]?randori/i.test(combatValue) ? "Ju-Randori" : (combat ? "Ju-Randori" : "");
-    const categoriesInscription = [...(kata ? ["Kata"] : []), ...(combat ? [combatDiscipline] : [])];
+    const kataLevel = clean(get("Kata")).match(/^Kata\s*([0-3])$/i)?.[1];
+    const kataCategory = kataLevel === undefined ? "Kata" : `Kata ${kataLevel === "3" ? "2" : kataLevel}`;
+    const categoriesInscription = [...(kata ? [kataCategory] : []), ...(combat ? [combatDiscipline] : [])];
     if (!categoriesInscription.length && !selected(get("Kata/Equipe")) && !selected(get("Ju Randori Equipe"))) errors.push(`Compétiteurs ligne ${line} : aucune discipline sélectionnée.`);
     const person = normalizeCompetitor({ club, ville: "", email: "", responsableClub: "", participant: {
       nom, prenom, sexe: clean(get("Sexe (M ou F)")).toUpperCase(), dateNaissance,

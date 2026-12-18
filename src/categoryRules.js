@@ -53,7 +53,7 @@ export function categoryCompetitionRule(ageGroup) {
 export function registrationDisciplinesForCategory(ageGroup) {
   const rule = categoryCompetitionRule(ageGroup);
   if (!rule) return [];
-  return [rule.kataGroup, rule.combatDisciplines[0] === "randori" ? "Randori" : "Ju Randori"];
+  return ["Kata", rule.combatDisciplines[0] === "randori" ? "Randori" : "Ju Randori"];
 }
 
 export function ageCompetitionRule(age) {
@@ -114,15 +114,6 @@ export function normalizeCategoryForAge(category, competitors = []) {
       discipline,
       registrationCategory,
       nom: String(normalized.nom || "").replace(/^(Randori|Ju Randori)\b/, registrationCategory),
-      ageRuleAdjusted: true,
-    };
-  }
-
-  if (["kata_individuel", "kata_equipe"].includes(normalized.discipline) && normalized.kataGroup !== rule.kataGroup) {
-    normalized = {
-      ...normalized,
-      kataGroup: rule.kataGroup,
-      nom: String(normalized.nom || "").replace(/^Kata [012]\b/, rule.kataGroup),
       ageRuleAdjusted: true,
     };
   }

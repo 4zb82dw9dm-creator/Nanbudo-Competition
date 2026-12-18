@@ -2,6 +2,8 @@ import { useState } from "react";
 import { buildPoolsForCategory, generateMatches, disciplineLabel, setPoolTatami } from "./competitionLogic";
 import { balancedTatamiAssignments, buildPlanning } from "./planningLogic";
 import { prepareCategoriesForPools } from "./categoryRules";
+import { KATA_GROUP_OPTIONS } from "./constants/katas";
+import { competitionRulesEngine } from "./rules/competitionRulesEngine";
 
 function PoolsManager({ competition, onUpdateCompetition }) {
   const [selectedPoolIds, setSelectedPoolIds] = useState([]);
@@ -13,6 +15,7 @@ function PoolsManager({ competition, onUpdateCompetition }) {
   const sortedPools = [...pools].sort((a, b) => (Number(a.tatami) || 1) - (Number(b.tatami) || 1));
   function getCompetitor(id) { return competitors.find((competitor) => competitor.id === id); }
   function generateAllPools() {
+    if (categories.some(category => competitionRulesEngine.isKataDiscipline(category.discipline) && !KATA_GROUP_OPTIONS.includes(category.kataGroup))) return alert("Choisissez manuellement le niveau de chaque catégorie Kata avant de générer les poules.");
     const preparedCategories = prepareCategoriesForPools(categories, competitors);
     const assignments = balancedTatamiAssignments(preparedCategories, tatamiCount);
     let nextPoolIndex = 0;
